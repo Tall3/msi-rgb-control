@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds MSI-RGB-Control.AppImage (v2.9) from the source in this folder.
+# Builds MSI-RGB-Control.AppImage (v2.10) from the source in this folder.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 PY=.venv/bin/python

@@ -1,4 +1,4 @@
-"""MSI RGB Control v2.9 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
+"""MSI RGB Control v2.10 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
 from __future__ import annotations
 
 import os

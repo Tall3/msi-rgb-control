@@ -1,3 +1,3 @@
 """Single source of truth for the MSI RGB Control application version."""
 
-APP_VERSION = "2.9"
+APP_VERSION = "2.10"
