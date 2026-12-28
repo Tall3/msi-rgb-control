@@ -1,0 +1,9 @@
+.venv/
+build/
+dist/
+AppDir/
+tools/
+*.AppImage
+__pycache__/
+*.pyc
+*.spec

@@ -1,2 +1,178 @@
-# msi-rgb-control
-RGB controller for MSI Stealth
+# MSI RGB Control
+
+Graphical Linux tool for controlling RGB lighting on MSI laptops that use the SteelSeries KLC controller (`1038:1122`). The application window title is **MSI RGB-styrning**, and this repository ships version **2.3**. The GUI is currently in Swedish. It is built with PySide6 / Qt 6 and runs on both Wayland and X11.
+
+You can colour each key individually, set brightness per key, control the lid logo and the front light bar, save favourites, and apply built-in profiles — without `sudo` once the udev rule is in place.
+
+![Per-key tab](docs/screenshots/per-key.png)
+
+*Tab 1, **Per tangent** (Per key): interactive MSI Stealth A18 AI+ keyboard map, paint mode, group selection, and per-key brightness.*
+
+![Logo, light bar, and profiles tab](docs/screenshots/logo-lightbar-profiles.png)
+
+*Tab 2, **Logotyp, ljusramp & profiler** (Logo, light bar & profiles): separate logo and light-bar colours, the LED mapper, and all 19 built-in presets.*
+
+![Favorites tab](docs/screenshots/favorites.png)
+
+*Tab 3, **Favoriter** (Favorites): save and restore complete layouts, including per-key colours, logo, light bar, and brightness.*
+
+## Introduction
+
+MSI RGB Control keeps the keyboard, lid logo, front light bar, and power button (`⏻`) in one shared state. Changes are sent as targeted HID writes to the controller, so you can adjust one zone without overwriting the others.
+
+On startup the app loads the last saved state from `~/.config/msi-rgb-control/` and shows whether the controller is reachable. The top bar has global brightness (0–100 %), the **Använd direkt** (Apply immediately) checkbox, **Skicka allt** (Send all), and **Allt av** (All off). Three tabs cover everyday use:
+
+1. **Per tangent** — click, drag, or paint on the keyboard map.
+2. **Logotyp, ljusramp & profiler** — chassis lighting and ready-made presets.
+3. **Favoriter** — save and restore complete layouts.
+
+This project is unofficial and is not affiliated with MSI or SteelSeries.
+
+## Features
+
+- **Per-key RGB and per-key brightness (0–100 %).** Every physical key has its own colour and its own brightness. Global brightness then scales the whole layout on top of that.
+- **Exact MSI Stealth A18 AI+ layout.** The map follows the US layout, including the function row, numeric keypad, arrow keys, Copilot key, and power button. `⏻` is linked directly to the logo/light bar: until the power button has its own mapped LED codes, it follows the chassis lighting.
+- **Paint mode (*Målarläge*).** Turn on paint mode and click or drag to paint with the selected colour and brightness. With paint mode off, select keys (click, Ctrl+click, or drag) and use **Färglägg markerade** (Colour selected), **Släck markerade** (Turn selected off), or **Färglägg alla** (Colour all).
+- **Quick-select groups.** The buttons **Alla** (All), **WASD**, **Pilar** (Arrows), **F-rad** (F-row), **Sifferrad** (Number row), **Bokstäver** (Letters), **Modifierare** (Modifiers), **Numpad**, and **Rensa** (Clear).
+- **Favorites.** Save the complete state — per-key colours, per-key brightness, logo, light bar, power button, and global brightness — to `~/.config/msi-rgb-control/favorites.json`.
+- **Separate logo and light-bar controls.** Dedicated colour pickers for the logo on the back of the lid and the light bar along the front edge. A built-in LED mapper uses binary search (about 7 clicks) plus manual hex entry to find which KLC codes belong to the logo, light bar, and power button. The map is stored in `led_map.json`.
+- **All 19 built-in presets.**
+  - 11 `msi-lightbar` profiles: Night, Amber, Glow (with light bar), Red, Christmas, Matrix, Ocean, Lava, Synthwave, Grape, and Rainbow. In the Swedish UI these appear as Natt, Bärnsten, Glöd (med ljusramp), Röd, Jul, Matrix, Hav, Lava, Synthwave, Druva, and Regnbåge. They fill every key in the shared state.
+  - 8 `msi-perkeyrgb` SteelSeries hardware presets: Default, Aqua, Chakra, Disco, Drain, Freeway, Rainbow split, and Roulette. In the Swedish UI these appear as Standard, Aqua, Chakra, Disco, Drain, Freeway, Regnbåge delad, and Roulette. They send the keyboard’s built-in modes straight to the controller.
+- **Wayland and X11 support.** Qt 6 / PySide6 with the Fusion style. The window opens large enough for the content (at least about 1120×860) and scrolls if the screen is smaller.
+- **Unified state and targeted `0x0e` matrix writes.** Everything is stored under `~/.config/msi-rgb-control/` (`state.json`, `favorites.json`, `led_map.json`). Writes use packet sizes that avoid the firmware region IDs `0x0b`, `0x18`, `0x24`, and `0x2a`, so changing the logo or light bar does not overwrite the keyboard, and a key change sends only the keys that changed.
+
+## Hardware requirements
+
+- MSI laptop with the SteelSeries KLC USB HID controller **`1038:1122`**.
+- Tested on **MSI Stealth A18 AI+ / MS-183K** running **CachyOS** with **KDE Plasma 6** on **Wayland**.
+- Linux with `hidraw` support. Confirm the device appears in `lsusb` as `1038:1122`.
+
+Other MSI models with the same USB ID may work, but the keyboard map and LED codes are built for the Stealth A18 AI+. Run the LED mapper on the machine you actually use.
+
+## Installation guide
+
+### Step 1: Grant write access without `sudo` (udev rule)
+
+By default only root can write to `/dev/hidraw*`. Copy the included rule and reload udev:
+
+```bash
+sudo cp udev/99-msi-rgb-control.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+
+If the controller was already connected, unplug and reconnect it, or log out and back in so the active session receives `uaccess`. After that a normal user can open the HID node without `sudo`. The app shows **Kontroller 1038:1122 redo** (Controller 1038:1122 ready) when permissions are correct.
+
+The rule in `udev/99-msi-rgb-control.rules` is:
+
+```
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="1122", MODE="0660", TAG+="uaccess"
+```
+
+`TAG+="uaccess"` grants access to the logged-in user on distributions that use systemd-logind (for example CachyOS, Fedora, and most modern desktops). If your distribution does not use `uaccess`, use one of these alternatives:
+
+```
+# World-writable access for local users (simpler, less strict):
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="1122", MODE="0666"
+
+# Or restrict access to the plugdev group (add your user to the group afterwards):
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="1122", MODE="0660", GROUP="plugdev"
+```
+
+Reload udev the same way after changing the rule. With `GROUP="plugdev"`:
+
+```bash
+sudo usermod -aG plugdev "$USER"
+```
+
+Then log out and back in.
+
+### Step 2A: Run a prebuilt AppImage
+
+If you have `MSI-RGB-Control.AppImage`:
+
+```bash
+chmod +x MSI-RGB-Control.AppImage
+./MSI-RGB-Control.AppImage
+```
+
+AppImage needs FUSE 2. On Debian/Ubuntu the package is `libfuse2`. On Arch/CachyOS it is `fuse2`. If FUSE is missing, or the AppImage refuses to start, run:
+
+```bash
+./MSI-RGB-Control.AppImage --appimage-extract-and-run
+```
+
+Application-menu shortcut for KDE Plasma and other desktops that read `.desktop` files. Replace the path with the directory that holds the AppImage:
+
+```bash
+mkdir -p ~/.local/share/applications
+cat > ~/.local/share/applications/msi-rgb-control.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=MSI RGB-styrning
+Comment=Control RGB lighting on the MSI laptop
+Exec=/path/to/MSI-RGB-Control.AppImage
+Icon=msi-rgb-control
+Terminal=false
+Categories=Settings;HardwareSettings;
+EOF
+```
+
+On KDE you can also right-click the AppImage and add it to the application menu. The icon file `msi-rgb-control.svg` is in the source tree if you want `Icon=` to point at an absolute path.
+
+### Step 2B: Build the AppImage yourself from source
+
+Clone the repository and run the build script:
+
+```bash
+git clone https://github.com/Tall3/msi-rgb-control.git
+cd msi-rgb-control
+chmod +x build-appimage.sh
+./build-appimage.sh
+```
+
+The build needs:
+
+- **Python 3**
+- **hidapi** (`libhidapi-hidraw`), so the library can be bundled into the AppImage
+- **fuse2** / `libfuse2`, both to run AppImages and for `appimagetool`
+- a virtual environment in `.venv` with PyInstaller and PySide6, because the script calls `.venv/bin/python`
+- `tools/appimagetool` (the `tools/` directory is gitignored and is not part of this repository)
+
+Example setup:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install --upgrade pip
+.venv/bin/pip install pyinstaller PySide6
+mkdir -p tools
+# Download appimagetool for x86_64 and save it as tools/appimagetool
+chmod +x tools/appimagetool
+./build-appimage.sh
+```
+
+The result is `MSI-RGB-Control.AppImage` in the project root. Start it as in step 2A.
+
+You can also run the source tree directly, with the same udev rule:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install PySide6
+# Install hidapi from your distribution (for example hidapi / libhidapi-hidraw)
+.venv/bin/python main.py
+```
+
+`python3 main.py --dry-run` starts the GUI without writing to the hardware. `python3 main.py --self-test` dry-runs key, logo, light-bar, and preset writes.
+
+## Credits & licenses
+
+MSI RGB Control builds on earlier Linux work for MSI keyboards. Thanks to:
+
+- **Askannz (Robin Lange)** for [msi-perkeyrgb](https://github.com/Askannz/msi-perkeyrgb) (MIT). The HID layer, key codes, and SteelSeries hardware presets come from that project. The license is preserved in [`vendor/LICENSE.msi-perkeyrgb`](vendor/LICENSE.msi-perkeyrgb).
+- **fenyx** for **[msi-lightbar-linux](https://github.com/fenyxsomnia/msi-lightbar-linux)** (MIT). The `0x0e` matrix protocol, profiles, and logo/light-bar handling come from that project. The license is preserved in [`vendor/LICENSE.msi-lightbar`](vendor/LICENSE.msi-lightbar).
+- **Gibtnix** and contributors for [MSIKLM](https://github.com/Gibtnix/MSIKLM) (GPL-3.0), who pioneered Linux MSI keyboard RGB control and inspired the ecosystem this project builds upon.
+- **PySide6 / Qt 6** (LGPL-3.0) for the graphical interface, and **hidapi** for talking to the HID controller.
+
+This GUI project itself is licensed under the **MIT License**. See [`LICENSE`](LICENSE).
+
+The source under `vendor/` keeps each upstream license. Keep those files if you redistribute the project.
