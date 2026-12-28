@@ -1,4 +1,4 @@
-"""MSI RGB Control v2.5 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
+"""MSI RGB Control v2.6 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
 from __future__ import annotations
 
 import os
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 import backend
 import keyboard_layout
+import preset_preview
 from version import APP_VERSION
 
 SWATCHES = [
@@ -114,6 +115,7 @@ class KeyTile(QLabel):
         self.rgb_capable = bool(spec["codes"])
         self.hex_color = "000000"
         self.key_brightness = 100
+        self.preview_rgb: Optional[Tuple[int, int, int]] = None
         self.selected = False
         self.setAlignment(Qt.AlignCenter)
         self.setWordWrap(False)
@@ -137,13 +139,18 @@ class KeyTile(QLabel):
                 "border-radius: 6px; font-size: 15px; }"
             )
             return
-        r, g, b = backend.effective_rgb(self.hex_color, self.key_brightness, brightness)
-        if self.hex_color == "000000":
+        if self.preview_rgb is not None:
+            r, g, b = backend.scale(self.preview_rgb, brightness)
+            src_hex = "%02x%02x%02x" % self.preview_rgb
+        else:
+            r, g, b = backend.effective_rgb(self.hex_color, self.key_brightness, brightness)
+            src_hex = self.hex_color
+        if src_hex == "000000":
             bg = "#14161c"
             fg = "#777e90"
         elif r == 0 and g == 0 and b == 0:
             # Dimmed to 0%: show the color very dark so the key is still recognizable
-            r0, g0, b0 = backend.hex_to_rgb(self.hex_color)
+            r0, g0, b0 = backend.hex_to_rgb(src_hex)
             bg = "#%02x%02x%02x" % (r0 // 8, g0 // 8, b0 // 8)
             fg = "#8b91a1"
         else:
@@ -241,6 +248,7 @@ class KeyboardWidget(QWidget):
         for tile in self.tiles:
             if not tile.codes:
                 continue
+            tile.preview_rgb = None
             if getattr(tile, "is_power", False):
                 if power is None:
                     continue
@@ -258,6 +266,36 @@ class KeyboardWidget(QWidget):
             except (TypeError, ValueError):
                 tile.key_brightness = 100
             tile.refresh_style(brightness)
+
+    def apply_preview_colors(self, colors: Dict[int, Tuple[int, int, int]], brightness: int):
+        """Paint firmware-preset preview colours without changing saved key hex values."""
+        self.brightness = brightness
+        for tile in self.tiles:
+            if not tile.codes:
+                continue
+            rgb = None
+            for c in tile.codes:
+                if c in colors:
+                    rgb = colors[c]
+                    break
+            tile.preview_rgb = rgb
+            tile.refresh_style(brightness)
+
+    def clear_preview(self):
+        for tile in self.tiles:
+            if tile.preview_rgb is None:
+                continue
+            tile.preview_rgb = None
+            tile.refresh_style(self.brightness)
+
+    def preview_snapshot(self) -> Tuple[Tuple[int, int, int], ...]:
+        out = []
+        for tile in self.tiles:
+            if tile.preview_rgb is not None:
+                out.append(tile.preview_rgb)
+            elif tile.rgb_capable:
+                out.append(backend.hex_to_rgb(tile.hex_color))
+        return tuple(out)
 
     def set_brightness(self, brightness: int):
         self.brightness = brightness
@@ -668,6 +706,8 @@ class ZoneColorCard(QFrame):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
+        self.active_vendor_preset: Optional[str] = None
+        self._preview_time = 0.0
         self.setWindowTitle("MSI RGB Control v%s" % APP_VERSION)
         self.setMinimumSize(900, 560)
 
@@ -677,6 +717,9 @@ class MainWindow(QMainWindow):
         self.active_key_brightness = 100
         self._bright_key_debounce = None
         self._pending_keys: Dict[int, str] = {}
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setInterval(45)
+        self._preview_timer.timeout.connect(self._on_preview_tick)
 
         self._key_debounce = QTimer(self)
         self._key_debounce.setSingleShot(True)
@@ -772,6 +815,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self._scrollable(self._build_perkey_tab()), "Per Key")
         self.tabs.addTab(self._scrollable(self._build_chassis_profiles_tab()), "Logo, Light Bar && Profiles")
         self.tabs.addTab(self._scrollable(self._build_favorites_tab()), "Favorites")
+        self.tabs.currentChanged.connect(self._on_tab_changed)
         outer.addWidget(self.tabs, 1)
 
         self.setCentralWidget(root)
@@ -827,6 +871,9 @@ class MainWindow(QMainWindow):
         top = QHBoxLayout()
         top.addWidget(section("Interactive keyboard – MSI Stealth A18 AI+"))
         top.addStretch()
+        self.preview_label = QLabel("")
+        self.preview_label.setObjectName("hint")
+        top.addWidget(self.preview_label)
         self.sel_label = QLabel("0 keys selected")
         self.sel_label.setObjectName("hint")
         top.addWidget(self.sel_label)
@@ -1101,6 +1148,8 @@ class MainWindow(QMainWindow):
         for name, b in self.profile_buttons.items():
             b.setChecked(active_p == name)
         self._refresh_favorites()
+        if self.active_vendor_preset:
+            self._paint_preset_preview()
 
     def _refresh_key_brush(self):
         r, g, b = backend.scale(backend.hex_to_rgb(self.active_key_color), self.state["brightness"])
@@ -1244,6 +1293,7 @@ class MainWindow(QMainWindow):
         self.choose_key_swatch(hx)
 
     def _on_keys_painted(self, codes: List[int]):
+        self._stop_hardware_preview(reload_keys=False)
         real, has_power = self._split_power(codes)
         for c in real:
             self.state["keys"][str(c)] = self.active_key_color
@@ -1273,6 +1323,7 @@ class MainWindow(QMainWindow):
         if not self.kb_widget.selected_codes:
             self.set_status("Select at least one key first (or turn on Paint mode).", error=True)
             return
+        self._stop_hardware_preview()
         real, has_power = self._split_power(self.kb_widget.selected_codes)
         updates = {c: self.active_key_color for c in real}
         for c, hx in updates.items():
@@ -1293,6 +1344,7 @@ class MainWindow(QMainWindow):
         if not self.kb_widget.selected_codes:
             self.set_status("Select at least one key first.", error=True)
             return
+        self._stop_hardware_preview()
         real, has_power = self._split_power(self.kb_widget.selected_codes)
         updates = {c: "000000" for c in real}
         for c in updates:
@@ -1311,6 +1363,7 @@ class MainWindow(QMainWindow):
         self._power_off_pending = False
 
     def paint_all_keys(self):
+        self._stop_hardware_preview()
         updates = {c: self.active_key_color for c in backend.PHYSICAL_CODES}
         for c, hx in updates.items():
             self.state["keys"][str(c)] = hx
@@ -1349,6 +1402,7 @@ class MainWindow(QMainWindow):
         for c in codes:
             self.state["key_brightness"][str(c)] = v
         self.state["active_profile"] = None
+        self._stop_hardware_preview(reload_keys=False)
         self._reload_keyboard()
         self._persist()
         if self.live_check.isChecked():
@@ -1375,6 +1429,7 @@ class MainWindow(QMainWindow):
         if not self.kb_widget.selected_codes:
             self.set_status("Select at least one key first.", error=True)
             return
+        self._stop_hardware_preview()
         v = self.key_bright_slider.value()
         real, has_power = self._split_power(self.kb_widget.selected_codes)
         if has_power:
@@ -1422,6 +1477,7 @@ class MainWindow(QMainWindow):
             self.apply_full_state()
 
     def apply_profile(self, name: str):
+        self._stop_hardware_preview(reload_keys=False)
         keys, bar_hex = backend.profile_keys(name)
         self.state["keys"] = keys
         self.state["key_brightness"] = backend.default_key_brightness()
@@ -1443,6 +1499,7 @@ class MainWindow(QMainWindow):
             self.apply_vendor_preset(name)
             return
         # msi-lightbar profile on all keys (does not touch logo/light bar unless the user wants that)
+        self._stop_hardware_preview(reload_keys=False)
         keys, _bar_hex = backend.profile_keys(name)
         self.state["keys"] = keys
         self.state["key_brightness"] = backend.default_key_brightness()
@@ -1459,10 +1516,12 @@ class MainWindow(QMainWindow):
         self.state["active_profile"] = None
         self._persist()
         self._sync_ui()
-        self._run(
+        ok = self._run(
             lambda: backend.apply_vendor_preset(name),
             "Applied",
         )
+        if ok:
+            self._start_hardware_preview(name)
 
     # ------------------------------------------------------- global & favs
     def _live_toggled(self, checked: bool):
@@ -1472,7 +1531,10 @@ class MainWindow(QMainWindow):
     def brightness_changed(self, v: int):
         self.state["brightness"] = int(v)
         self.bright_label.setText("%d %%" % v)
-        self.kb_widget.set_brightness(v)
+        if self.active_vendor_preset:
+            self._paint_preset_preview()
+        else:
+            self.kb_widget.set_brightness(v)
         self._refresh_key_brush()
         self.logo_card.refresh(self.state["logo"], v)
         self.bar_card.refresh(self.state["lightbar"], v)
@@ -1484,12 +1546,14 @@ class MainWindow(QMainWindow):
         self._bright_debounce.stop()
         self._key_debounce.stop()
         self._pending_keys.clear()
+        self._stop_hardware_preview()
         self._run(lambda: backend.apply_all(self.state), "Sent")
 
     def all_off(self):
         self._bright_debounce.stop()
         self._key_debounce.stop()
         self._pending_keys.clear()
+        self._stop_hardware_preview(reload_keys=False)
         self.state["keys"] = backend.default_keys("000000")
         self.state["logo"] = "000000"
         self.state["lightbar"] = "000000"
@@ -1526,6 +1590,7 @@ class MainWindow(QMainWindow):
         fav = self._selected_fav()
         if fav is None:
             return
+        self._stop_hardware_preview(reload_keys=False)
         self.state = backend.normalize_state(fav)
         self.bright_slider.blockSignals(True)
         self.bright_slider.setValue(self.state["brightness"])
@@ -1544,8 +1609,83 @@ class MainWindow(QMainWindow):
         self.set_status("Deleted favorite '%s'." % fav.get("name"))
 
     def closeEvent(self, ev):
+        self._preview_timer.stop()
         self._persist()
         super().closeEvent(ev)
+
+    def changeEvent(self, ev):
+        super().changeEvent(ev)
+        if getattr(self, "active_vendor_preset", None) and hasattr(self, "kb_widget") and not self.isMinimized():
+            self._paint_preset_preview()
+
+    # ------------------------------------------------ hardware preset preview
+    def _preview_should_paint(self) -> bool:
+        if not self.active_vendor_preset:
+            return False
+        if self.isMinimized():
+            return False
+        if hasattr(self, "tabs") and self.tabs.currentIndex() != 0:
+            return False
+        return True
+
+    def _update_preview_status(self):
+        if not hasattr(self, "preview_label"):
+            return
+        if self.active_vendor_preset:
+            self.preview_label.setText(preset_preview.preview_status_text(self.active_vendor_preset))
+            self.preview_label.setStyleSheet("color: #8ec8ff;")
+        else:
+            self.preview_label.setText("")
+            self.preview_label.setStyleSheet("")
+
+    def _paint_preset_preview(self):
+        if not self.active_vendor_preset:
+            return
+        colors = preset_preview.frame_for_preset(self.active_vendor_preset, self._preview_time)
+        self.kb_widget.apply_preview_colors(colors, self.state["brightness"])
+        self._update_preview_status()
+
+    def _on_preview_tick(self):
+        if not self.active_vendor_preset:
+            self._preview_timer.stop()
+            return
+        self._preview_time += self._preview_timer.interval() / 1000.0
+        if self._preview_should_paint():
+            self._paint_preset_preview()
+
+    def advance_preview(self, dt: float):
+        """Advance the live preview clock (used by the headless self-test)."""
+        if not self.active_vendor_preset:
+            return
+        self._preview_time += float(dt)
+        self._paint_preset_preview()
+
+    def _start_hardware_preview(self, name: str):
+        self.active_vendor_preset = name
+        self._preview_time = 0.0
+        self._update_preview_status()
+        self._paint_preset_preview()
+        if not self._preview_timer.isActive():
+            self._preview_timer.start()
+        if hasattr(self, "status_label"):
+            self.set_status(preset_preview.preview_status_text(name))
+
+    def _stop_hardware_preview(self, reload_keys: bool = True):
+        was_active = bool(self.active_vendor_preset)
+        self.active_vendor_preset = None
+        self._preview_timer.stop()
+        self._preview_time = 0.0
+        self._update_preview_status()
+        if was_active:
+            self.kb_widget.clear_preview()
+            if reload_keys:
+                self._reload_keyboard()
+
+    def _on_tab_changed(self, index: int):
+        if index == 0 and self.active_vendor_preset:
+            self._paint_preset_preview()
+            if not self._preview_timer.isActive():
+                self._preview_timer.start()
 
 
 def main(argv=None) -> int:
@@ -1594,7 +1734,80 @@ def main(argv=None) -> int:
         print("  dry-run ⏻/logo/light bar:", r_pow)
         print("  dry-run msi-perkeyrgb preset:", r_vp)
         print("  dry-run all:", r_all)
+        _self_test_live_preview(win)
         return 0
 
     win.show()
     return app.exec()
+
+
+def _self_test_live_preview(win: "MainWindow") -> None:
+    """Headless check: hardware presets animate the map and stop on static edits."""
+    os.environ["MSI_LIGHTBAR_DRYRUN"] = "1"
+    original_state = backend.normalize_state(win.state)
+    original_live = win.live_check.isChecked()
+    win.live_check.setChecked(False)
+    saved_keys = dict(win.state["keys"])
+    win.tabs.setCurrentIndex(0)
+
+    for name in preset_preview.ANIMATED_PRESETS:
+        win.apply_vendor_preset(name)
+        if win.active_vendor_preset != name:
+            raise SystemExit("preview did not start for preset %s" % name)
+        if not win._preview_timer.isActive():
+            raise SystemExit("preview timer is not running for preset %s" % name)
+        before = win.kb_widget.preview_snapshot()
+        win.advance_preview(0.35)
+        after = win.kb_widget.preview_snapshot()
+        if before == after:
+            raise SystemExit("preview colours did not change for preset %s" % name)
+        if win.state["keys"] != saved_keys:
+            raise SystemExit("preview overwrote saved per-key colours for preset %s" % name)
+        status = win.preview_label.text()
+        if "live preview" not in status.lower():
+            raise SystemExit("missing live preview status for preset %s: %r" % (name, status))
+
+        # Switching away and back to Tab 1 must keep the animation available.
+        win.tabs.setCurrentIndex(1)
+        win.tabs.setCurrentIndex(0)
+        if win.active_vendor_preset != name:
+            raise SystemExit("preview stopped after returning to Tab 1 for preset %s" % name)
+
+    win.apply_profile("night")
+    if win.active_vendor_preset or win._preview_timer.isActive():
+        raise SystemExit("static profile did not stop the hardware preview")
+    if any(tile.preview_rgb is not None for tile in win.kb_widget.tiles):
+        raise SystemExit("static profile left preview colours on the keyboard map")
+
+    win.apply_vendor_preset("rainbow-split")
+    win.kb_widget.set_selection({0x1A})
+    win.paint_selected()
+    if win.active_vendor_preset or win._preview_timer.isActive():
+        raise SystemExit("painting a key did not stop the hardware preview")
+
+    win.apply_vendor_preset("disco")
+    win.apply_full_state()
+    if win.active_vendor_preset or win._preview_timer.isActive():
+        raise SystemExit("Send all did not stop the hardware preview")
+
+    win.apply_vendor_preset("aqua")
+    win.all_off()
+    if win.active_vendor_preset or win._preview_timer.isActive():
+        raise SystemExit("All off did not stop the hardware preview")
+
+    win.apply_vendor_preset("roulette")
+    fav = backend.normalize_state(original_state)
+    fav["name"] = "self-test-fav"
+    win.favorites = [fav]
+    win._refresh_favorites()
+    win.fav_list.setCurrentRow(0)
+    win.load_favorite()
+    if win.active_vendor_preset or win._preview_timer.isActive():
+        raise SystemExit("Loading a favorite did not stop the hardware preview")
+
+    win.state = original_state
+    win.live_check.setChecked(original_live)
+    win._persist()
+    win._sync_ui()
+    print("  live preview: 8 hardware presets animate and stop cleanly")
+

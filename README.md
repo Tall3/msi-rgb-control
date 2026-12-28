@@ -1,6 +1,6 @@
 # MSI RGB Control
 
-Graphical Linux tool for controlling RGB lighting on MSI laptops that use the SteelSeries KLC controller (`1038:1122`). The application window title is **MSI RGB Control v2.5**, the top bar shows a **v2.5** badge, and this repository ships version **2.5**. The GUI is in English. It is built with PySide6 / Qt 6 and runs on both Wayland and X11.
+Graphical Linux tool for controlling RGB lighting on MSI laptops that use the SteelSeries KLC controller (`1038:1122`). The application window title is **MSI RGB Control v2.6**, the top bar shows a **v2.6** badge, and this repository ships version **2.6**. The GUI is in English. It is built with PySide6 / Qt 6 and runs on both Wayland and X11.
 
 You can colour each key individually, set brightness per key, control the lid logo and the front light bar, save favourites, and apply built-in profiles — without `sudo` once the udev rule is in place.
 
@@ -39,6 +39,7 @@ This project is unofficial and is not affiliated with MSI or SteelSeries.
 - **All 19 built-in presets.**
   - 11 `msi-lightbar` profiles: Night, Amber, Glow (with light bar), Red, Christmas, Matrix, Ocean, Lava, Synthwave, Grape, and Rainbow. They fill every key in the shared state.
   - 8 `msi-perkeyrgb` SteelSeries hardware presets: Default, Aqua, Chakra, Disco, Drain, Freeway, Rainbow split, and Roulette. They send the keyboard’s built-in modes straight to the controller.
+- **Live animated keyboard preview for hardware presets.** When a SteelSeries preset is active, Tab 1 shows a smooth live preview of that animation on the keyboard map. The firmware keeps running the effect on the laptop; the preview does not send extra HID traffic and does not overwrite saved per-key colours. The 11 `msi-lightbar` profiles, including Rainbow, stay static on both the hardware and the preview.
 - **Wayland and X11 support.** Qt 6 / PySide6 with the Fusion style. The window opens large enough for the content (at least about 1120×860) and scrolls if the screen is smaller.
 - **Unified state and targeted `0x0e` matrix writes.** Everything is stored under `~/.config/msi-rgb-control/` (`state.json`, `favorites.json`, `led_map.json`). Writes use packet sizes that avoid the firmware region IDs `0x0b`, `0x18`, `0x24`, and `0x2a`, so changing the logo or light bar does not overwrite the keyboard, and a key change sends only the keys that changed.
 
@@ -162,7 +163,7 @@ python3 -m venv .venv
 .venv/bin/python main.py
 ```
 
-`python3 main.py --dry-run` starts the GUI without writing to the hardware. `python3 main.py --self-test` dry-runs key, logo, light-bar, and preset writes. `python3 main.py --version` prints `MSI RGB Control 2.5`.
+`python3 main.py --dry-run` starts the GUI without writing to the hardware. `python3 main.py --self-test` dry-runs key, logo, light-bar, and preset writes, and checks the live hardware-preset preview. `python3 main.py --version` prints `MSI RGB Control 2.6`.
 
 ## Credits & licenses
 
