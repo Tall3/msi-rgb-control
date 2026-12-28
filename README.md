@@ -1,6 +1,6 @@
 # MSI RGB Control
 
-Graphical Linux tool for controlling RGB lighting on MSI laptops that use the SteelSeries KLC controller (`1038:1122`). The application window title is **MSI RGB Control**, and this repository ships version **2.4**. The GUI is in English. It is built with PySide6 / Qt 6 and runs on both Wayland and X11.
+Graphical Linux tool for controlling RGB lighting on MSI laptops that use the SteelSeries KLC controller (`1038:1122`). The application window title is **MSI RGB Control v2.5**, the top bar shows a **v2.5** badge, and this repository ships version **2.5**. The GUI is in English. It is built with PySide6 / Qt 6 and runs on both Wayland and X11.
 
 You can colour each key individually, set brightness per key, control the lid logo and the front light bar, save favourites, and apply built-in profiles — without `sudo` once the udev rule is in place.
 
@@ -89,7 +89,7 @@ Then log out and back in.
 
 ### Step 2A: Run a prebuilt AppImage
 
-If you have `MSI-RGB-Control.AppImage`:
+Download `MSI-RGB-Control.AppImage` from the [GitHub Releases](https://github.com/Tall3/msi-rgb-control/releases) page, then:
 
 ```bash
 chmod +x MSI-RGB-Control.AppImage
@@ -162,7 +162,7 @@ python3 -m venv .venv
 .venv/bin/python main.py
 ```
 
-`python3 main.py --dry-run` starts the GUI without writing to the hardware. `python3 main.py --self-test` dry-runs key, logo, light-bar, and preset writes.
+`python3 main.py --dry-run` starts the GUI without writing to the hardware. `python3 main.py --self-test` dry-runs key, logo, light-bar, and preset writes. `python3 main.py --version` prints `MSI RGB Control 2.5`.
 
 ## Credits & licenses
 

@@ -1,0 +1,112 @@
+name: Release AppImage
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Read APP_VERSION
+        id: version
+        run: |
+          APP_VERSION=$(python3 -c "from version import APP_VERSION; print(APP_VERSION)")
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Building MSI RGB Control ${APP_VERSION}"
+
+      - name: Check whether vAPP_VERSION is already released
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ steps.version.outputs.app_version }}"
+          SKIP=false
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              SKIP=true
+              echo "Release ${TAG} already exists; skipping build."
+            elif git ls-remote --tags origin "refs/tags/${TAG}" | grep -q "refs/tags/${TAG}"; then
+              SKIP=true
+              echo "Tag ${TAG} already exists; skipping build."
+            else
+              echo "Release ${TAG} does not exist yet; will build and publish."
+            fi
+          fi
+          echo "skip=${SKIP}" >> "$GITHUB_OUTPUT"
+
+      - name: Install system packages
+        if: steps.existing.outputs.skip != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libhidapi-hidraw0 \
+            libfuse2 \
+            python3-venv \
+            python3-pip \
+            xvfb \
+            libxcb-cursor0 \
+            libxcb-icccm4 \
+            libxcb-keysyms1 \
+            libxcb-xinerama0 \
+            libxkbcommon-x11-0 \
+            libegl1 \
+            libgl1
+
+      - name: Create virtualenv and install Python packages
+        if: steps.existing.outputs.skip != 'true'
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install pyinstaller PySide6
+
+      - name: Download appimagetool
+        if: steps.existing.outputs.skip != 'true'
+        run: |
+          mkdir -p tools
+          curl -L --fail --retry 4 --retry-delay 4 \
+            -o tools/appimagetool \
+            https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x tools/appimagetool
+
+      - name: Build AppImage
+        if: steps.existing.outputs.skip != 'true'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          chmod +x build-appimage.sh
+          ./build-appimage.sh
+          test -f MSI-RGB-Control.AppImage
+          chmod +x MSI-RGB-Control.AppImage
+
+      - name: Self-test AppImage
+        if: steps.existing.outputs.skip != 'true'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          xvfb-run -a ./MSI-RGB-Control.AppImage --appimage-extract-and-run --self-test
+          xvfb-run -a ./MSI-RGB-Control.AppImage --appimage-extract-and-run --version | grep -F "MSI RGB Control ${{ steps.version.outputs.app_version }}"
+
+      - name: Publish GitHub Release
+        if: steps.existing.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ steps.version.outputs.app_version }}"
+          VERSION="${{ steps.version.outputs.app_version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" MSI-RGB-Control.AppImage --clobber
+          else
+            gh release create "$TAG" MSI-RGB-Control.AppImage \
+              --title "MSI RGB Control ${TAG}" \
+              --notes "Prebuilt AppImage for MSI RGB Control ${VERSION}. Download MSI-RGB-Control.AppImage, then chmod +x and run it."
+          fi
