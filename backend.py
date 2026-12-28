@@ -1,14 +1,14 @@
-"""Backend för MSI RGB-styrning (v2: per-tangent, separat logotyp/ljusramp, enhetligt tillstånd).
+"""Backend for MSI RGB Control (v2: per-key, separate logo/light bar, unified state).
 
-Bygger på de verktyg som finns på datorn och följer med i AppImage:n under vendor/:
+Built on the tools bundled in the AppImage under vendor/:
   * msi-perkeyrgb  (SteelSeries KLC USB 1038:1122, HID feature/output reports)
-  * msi-lightbar-linux (0x0e-matrisprotokoll, region-wipe-säker batchning, profiler)
+  * msi-lightbar-linux (0x0e matrix protocol, region-wipe-safe batching, profiles)
 
-All styrning använder riktade 0x0e-matrispaket med batch-storlekar som aldrig
-kolliderar med firmware-region-id (0x0b, 0x18, 0x24, 0x2a). Det gör att:
-  1. Ändring av logotyp eller ljusramp ALDRIG skriver över tangentbordet.
-  2. Ändring av enskilda tangenter bara skickar de tangenter som ändrats.
-  3. Alla fysiska tangenter + logotyp + ljusramp lagras i ett enda enhetligt tillstånd.
+All control uses targeted 0x0e matrix packets with batch sizes that never
+collide with firmware region IDs (0x0b, 0x18, 0x24, 0x2a). That means:
+  1. Changing the logo or light bar NEVER overwrites the keyboard.
+  2. Changing individual keys only sends the keys that changed.
+  3. All physical keys + logo + light bar are stored in one unified state.
 """
 from __future__ import annotations
 
@@ -58,34 +58,34 @@ except ImportError:  # pragma: no cover
 USB_ID_TEXT = "%04x:%04x" % tuple(device.USB_ID)
 
 PROFILE_LABELS = {
-    "night": "Natt",
-    "amber": "Bärnsten",
-    "glow": "Glöd (med ljusramp)",
-    "red": "Röd",
-    "xmas": "Jul",
+    "night": "Night",
+    "amber": "Amber",
+    "glow": "Glow (with light bar)",
+    "red": "Red",
+    "xmas": "Christmas",
     "matrix": "Matrix",
-    "ocean": "Hav",
+    "ocean": "Ocean",
     "lava": "Lava",
     "synthwave": "Synthwave",
-    "grape": "Druva",
-    "rainbow": "Regnbåge",
-    "off": "Av",
+    "grape": "Grape",
+    "rainbow": "Rainbow",
+    "off": "Off",
 }
 
 VENDOR_PRESET_LABELS = {
-    "default": "Standard (msi-perkeyrgb)",
+    "default": "Default (msi-perkeyrgb)",
     "aqua": "Aqua (msi-perkeyrgb)",
     "chakra": "Chakra (msi-perkeyrgb)",
     "disco": "Disco (msi-perkeyrgb)",
     "drain": "Drain (msi-perkeyrgb)",
     "freeway": "Freeway (msi-perkeyrgb)",
-    "rainbow-split": "Regnbåge delad (msi-perkeyrgb)",
+    "rainbow-split": "Rainbow split (msi-perkeyrgb)",
     "roulette": "Roulette (msi-perkeyrgb)",
 }
 
 
 def vendor_presets() -> List[str]:
-    """Returnera tillgängliga inbyggda förval från msi-perkeyrgb för vald modell."""
+    """Return available built-in presets from msi-perkeyrgb for the selected model."""
     from msi_perkeyrgb.msi_keyboard import MSI_Keyboard
     presets = MSI_Keyboard.get_model_presets(device.MODEL)
     ordered = [k for k in VENDOR_PRESET_LABELS if k in presets]
@@ -98,7 +98,7 @@ PHYSICAL_CODES: List[int] = keyboard_layout.all_physical_codes()
 
 
 class RGBError(Exception):
-    """Fel med ett användarvänligt svenskt meddelande."""
+    """Error with a user-friendly English message."""
 
 
 # ------------------------------------------------------------------ config
@@ -130,7 +130,7 @@ def norm_hex(h: str) -> str:
     if len(h) == 3:
         h = "".join(c * 2 for c in h)
     if len(h) != 6 or any(c not in "0123456789abcdef" for c in h):
-        raise RGBError("Ogiltig färgkod: %s (ange RRGGBB, t.ex. ff8800)" % h)
+        raise RGBError("Invalid color code: %s (enter RRGGBB, e.g. ff8800)" % h)
     return h
 
 
@@ -149,7 +149,7 @@ def scale(rgb: Tuple[int, int, int], brightness: int) -> Tuple[int, int, int]:
 
 
 def effective_rgb(color: str, key_brightness: int, global_brightness: int) -> Tuple[int, int, int]:
-    """Farg skalad med bade tangentens egen ljusstyrka och den globala ljusstyrkan."""
+    """Color scaled by both the key's own brightness and the global brightness."""
     return scale(scale(hex_to_rgb(color), key_brightness), global_brightness)
 
 
@@ -171,9 +171,9 @@ def default_keys(color: str = "4d1a00") -> Dict[str, str]:
 
 
 def profile_keys(name: str) -> Tuple[Dict[str, str], str]:
-    """Konvertera en msi-lightbar-profil till (per-tangent-karta, bar_hex)."""
+    """Convert an msi-lightbar profile to (per-key map, bar_hex)."""
     if name not in profiles.PROFILES:
-        raise RGBError("Okänd profil: %s" % name)
+        raise RGBError("Unknown profile: %s" % name)
     prof = profiles.PROFILES[name]
     keys = default_keys(prof["base"])
     phys_set = set(PHYSICAL_CODES)
@@ -187,9 +187,9 @@ def profile_keys(name: str) -> Tuple[Dict[str, str], str]:
 
 
 def normalize_state(raw: Dict) -> Dict:
-    """Se till att tillståndet alltid har komplett enhetlig struktur."""
+    """Ensure the state always has a complete unified structure."""
     st = dict(raw) if isinstance(raw, dict) else {}
-    # Migrering från v1-format (settings.json / gamla favoriter)
+    # Migration from v1 format (settings.json / old favorites)
     if "keys" not in st or not isinstance(st.get("keys"), dict):
         if st.get("kind") == "profile" and st.get("profile") in profiles.PROFILES:
             keys, bar_hex = profile_keys(st["profile"])
@@ -256,11 +256,11 @@ def normalize_state(raw: Dict) -> Dict:
 def load_state() -> Dict:
     data = _read_json("state.json", None)
     if data is None:
-        # Fallback till v1 settings.json om den finns
+        # Fall back to v1 settings.json if it exists
         old = _read_json("settings.json", None)
         if isinstance(old, dict) and old:
             return normalize_state(old)
-        # Annars läs msi-lightbar config.json enbart som startfärg
+        # Otherwise read msi-lightbar config.json only as a starting color
         z = current_lightbar_zones()
         return normalize_state({
             "keyboard": z.get("keyboard", "4d1a00"),
@@ -283,7 +283,7 @@ def load_favorites() -> List[Dict]:
     for item in data:
         if isinstance(item, dict):
             n = normalize_state(item)
-            n["name"] = str(item.get("name", "Namnlös"))
+            n["name"] = str(item.get("name", "Untitled"))
             out.append(n)
     return out
 
@@ -302,7 +302,7 @@ def current_lightbar_zones() -> Dict[str, str]:
 
 # --------------------------------------------------- logo / lightbar LED map
 def all_chassis_codes() -> List[int]:
-    """Alla icke-tangentbordskoder i KLC-matrisen (bar + logo + BAR_EXTRA_CODES)."""
+    """All non-keyboard codes in the KLC matrix (bar + logo + BAR_EXTRA_CODES)."""
     codes = protocol.dedupe(device.bar_codes())
     phys = set(PHYSICAL_CODES)
     return [c for c in codes if c not in phys]
@@ -343,12 +343,12 @@ def save_led_map(logo_codes: Sequence[int], lightbar_codes: Sequence[int],
 
 
 def chassis_mapping() -> Dict:
-    """Mappa logotyp, ljusramp och stromknapp mot KLC-chassikoder.
+    """Map logo, light bar, and power button against KLC chassis codes.
 
-    * power_codes (om mappade) tillhor alltid stromknappen och tas bort fran logotyp/ljusramp.
-    * Om logotyp eller ljusramp har mappats delas de upp som tidigare (den som inte
-      mappats explicit far alla ovriga chassikoder).
-    * Om varken logotyp eller ljusramp mappats delar de pa alla chassikoder utom stromknappens.
+    * power_codes (if mapped) always belong to the power button and are removed from logo/light bar.
+    * If logo or light bar has been mapped they are split as before (the one that was not
+      mapped explicitly gets all remaining chassis codes).
+    * If neither logo nor light bar has been mapped they share all chassis codes except the power button's.
     """
     all_codes = all_chassis_codes()
     m = load_led_map()
@@ -372,7 +372,7 @@ def chassis_mapping() -> Dict:
 
 
 def parse_hex_code_list(text: str) -> List[int]:
-    """Tolka t.ex. '0x87, 88, 90-91' till en lista med int-koder (0..255)."""
+    """Parse e.g. '0x87, 88, 90-91' into a list of int codes (0..255)."""
     out: List[int] = []
     for tok in (text or "").replace(",", " ").split():
         t = tok.strip().lower()
@@ -392,7 +392,7 @@ def parse_hex_code_list(text: str) -> List[int]:
                 if 0 <= v <= 255 and v not in out:
                     out.append(v)
         except ValueError as e:
-            raise RGBError("Ogiltig hex-kod: '%s' (använd t.ex. 87, 88 eller 0x01)" % tok) from e
+            raise RGBError("Invalid hex code: '%s' (use e.g. 87, 88 or 0x01)" % tok) from e
     return out
 
 
@@ -423,19 +423,19 @@ def device_status() -> Dict:
 def _translate(exc: Exception) -> RGBError:
     nodes = find_hidraw()
     if isinstance(exc, HIDLibraryError):
-        return RGBError("Kunde inte ladda HID-biblioteket (libhidapi-hidraw). "
-                        "Installera paketet hidapi.")
+        return RGBError("Could not load the HID library (libhidapi-hidraw). "
+                        "Install the hidapi package.")
     if isinstance(exc, HIDNotFoundError):
-        return RGBError("Hittade inte RGB-kontrollern (USB %s). Är tangentbordet anslutet?" % USB_ID_TEXT)
+        return RGBError("RGB controller not found (USB %s). Is the keyboard connected?" % USB_ID_TEXT)
     if isinstance(exc, HIDOpenError):
         if nodes and not any(os.access(n, os.W_OK) for n in nodes):
-            return RGBError("Åtkomst nekad till %s. Behörighet saknas – kontrollera udev-regeln "
-                            "för %s." % (", ".join(nodes), USB_ID_TEXT))
-        return RGBError("Kunde inte öppna RGB-kontrollern (%s)." % USB_ID_TEXT)
+            return RGBError("Access denied to %s. Missing permission – check the udev rule "
+                            "for %s." % (", ".join(nodes), USB_ID_TEXT))
+        return RGBError("Could not open the RGB controller (%s)." % USB_ID_TEXT)
     if isinstance(exc, HIDSendError):
-        return RGBError("RGB-kontrollern svarade med fel när kommandot skickades.")
+        return RGBError("The RGB controller returned an error when the command was sent.")
     if isinstance(exc, PermissionError):
-        return RGBError("Åtkomst nekad: %s" % exc)
+        return RGBError("Access denied: %s" % exc)
     if isinstance(exc, SystemExit):
         return RGBError(str(exc))
     return RGBError("%s: %s" % (type(exc).__name__, exc))
@@ -459,9 +459,9 @@ def _open(dry_run: bool):
 
 
 def _send_entries(kb, entries: Sequence[Tuple[int, Tuple[int, int, int]]]) -> int:
-    """Skicka (kod, (r, g, b))-par i säkra 0x0e-paket som undviker region-wipe-tal."""
+    """Send (code, (r, g, b)) pairs in safe 0x0e packets that avoid region-wipe values."""
     avoid = device.region_count_codes()
-    # Behåll sista färgen per kod om en kod råkar förekomma två gånger
+    # Keep the last color per code if a code happens to appear twice
     deduped: Dict[int, Tuple[int, int, int]] = {}
     for code, rgb in entries:
         deduped[int(code) & 0xFF] = rgb
@@ -483,9 +483,9 @@ def _send_entries(kb, entries: Sequence[Tuple[int, Tuple[int, int, int]]]) -> in
 
 def apply_keys(key_colors: Dict[int, str], brightness: int = 100, dry_run: bool = False,
                key_brightness: Optional[Dict] = None) -> str:
-    """Skicka farg till ENBART de angivna fysiska tangentkoderna (ror inte logotyp/ljusramp).
+    """Send color ONLY to the given physical key codes (does not touch logo/light bar).
 
-    key_brightness: valfri karta kod -> 0..100 (tangentens egen ljusstyrka).
+    key_brightness: optional map of code -> 0..100 (the key's own brightness).
     """
     kbmap = key_brightness or {}
     entries = []
@@ -497,7 +497,7 @@ def apply_keys(key_colors: Dict[int, str], brightness: int = 100, dry_run: bool 
             kbr = 100
         entries.append((int(code), effective_rgb(hx, kbr, brightness)))
     if not entries:
-        return "inga tangenter valda"
+        return "no keys selected"
     kb = _open(dry_run)
     try:
         n = _send_entries(kb, entries)
@@ -506,11 +506,11 @@ def apply_keys(key_colors: Dict[int, str], brightness: int = 100, dry_run: bool 
         raise _translate(e) from e
     finally:
         _close(kb)
-    return "%d tangenter uppdaterade (global ljusstyrka %d %%)" % (n, int(brightness))
+    return "%d keys updated (global brightness %d %%)" % (n, int(brightness))
 
 
 def apply_logo(color: str, brightness: int = 100, dry_run: bool = False) -> str:
-    """Skicka färg till ENBART logotypens koder (rör ALDRIG tangentbordet)."""
+    """Send color ONLY to the logo codes (NEVER touches the keyboard)."""
     rgb = scale(hex_to_rgb(color), brightness)
     m = chassis_mapping()
     codes = m["logo_codes"]
@@ -522,12 +522,12 @@ def apply_logo(color: str, brightness: int = 100, dry_run: bool = False) -> str:
     finally:
         _close(kb)
     if m["separated"]:
-        return "logotyp #%02x%02x%02x (%d LED-koder, ljusstyrka %d %%)" % (rgb + (n, int(brightness)))
-    return "logotyp + ljusramp #%02x%02x%02x (omappad, ljusstyrka %d %%)" % (rgb + (int(brightness),))
+        return "logo #%02x%02x%02x (%d LED codes, brightness %d %%)" % (rgb + (n, int(brightness)))
+    return "logo + light bar #%02x%02x%02x (unmapped, brightness %d %%)" % (rgb + (int(brightness),))
 
 
 def apply_lightbar(color: str, brightness: int = 100, dry_run: bool = False) -> str:
-    """Skicka färg till ENBART ljusrampens koder (rör ALDRIG tangentbordet)."""
+    """Send color ONLY to the light bar codes (NEVER touches the keyboard)."""
     rgb = scale(hex_to_rgb(color), brightness)
     m = chassis_mapping()
     codes = m["lightbar_codes"]
@@ -539,15 +539,15 @@ def apply_lightbar(color: str, brightness: int = 100, dry_run: bool = False) -> 
     finally:
         _close(kb)
     if m["separated"]:
-        return "ljusramp #%02x%02x%02x (%d LED-koder, ljusstyrka %d %%)" % (rgb + (n, int(brightness)))
-    return "ljusramp + logotyp #%02x%02x%02x (omappad, ljusstyrka %d %%)" % (rgb + (int(brightness),))
+        return "light bar #%02x%02x%02x (%d LED codes, brightness %d %%)" % (rgb + (n, int(brightness)))
+    return "light bar + logo #%02x%02x%02x (unmapped, brightness %d %%)" % (rgb + (int(brightness),))
 
 
 def apply_power(color: str, brightness: int = 100, power_brightness: int = 100, dry_run: bool = False) -> str:
-    """Skicka färg till strömknappen (⏻).
+    """Send color to the power button (⏻).
 
-    Om strömknappen har egna mappade LED-koder skickas bara till dem.
-    Annars styrs ljusramp/logotyp-koderna direkt utan felmeddelande.
+    If the power button has its own mapped LED codes, only those are written.
+    Otherwise the light bar/logo codes are controlled directly without an error.
     """
     m = chassis_mapping()
     rgb = effective_rgb(color, power_brightness, brightness)
@@ -560,22 +560,22 @@ def apply_power(color: str, brightness: int = 100, power_brightness: int = 100, 
     finally:
         _close(kb)
     if m["power_mapped"]:
-        return "strömknapp #%02x%02x%02x (%d LED-koder, ljusstyrka %d %% × %d %%)" % (
+        return "power button #%02x%02x%02x (%d LED codes, brightness %d %% × %d %%)" % (
             rgb + (n, int(power_brightness), int(brightness)))
     if m["separated"]:
-        return "ljusramp / ⏻ #%02x%02x%02x (%d LED-koder, ljusstyrka %d %% × %d %%)" % (
+        return "light bar / ⏻ #%02x%02x%02x (%d LED codes, brightness %d %% × %d %%)" % (
             rgb + (n, int(power_brightness), int(brightness)))
-    return "logotyp / ljusramp (⏻) #%02x%02x%02x (%d LED-koder, ljusstyrka %d %% × %d %%)" % (
+    return "logo / light bar (⏻) #%02x%02x%02x (%d LED codes, brightness %d %% × %d %%)" % (
         rgb + (n, int(power_brightness), int(brightness)))
 
 
 def apply_vendor_preset(preset_name: str, dry_run: bool = False) -> str:
-    """Skicka ett inbyggt SteelSeries-förval från msi-perkeyrgb (t.ex. aqua, disco, roulette)."""
+    """Send a built-in SteelSeries preset from msi-perkeyrgb (e.g. aqua, disco, roulette)."""
     from msi_perkeyrgb.msi_keyboard import MSI_Keyboard
     from msi_perkeyrgb.msiprotocol import make_refresh_packet
     presets = MSI_Keyboard.get_model_presets(device.MODEL)
     if preset_name not in presets:
-        raise RGBError("Okänt msi-perkeyrgb-förval: %s" % preset_name)
+        raise RGBError("Unknown msi-perkeyrgb preset: %s" % preset_name)
     reports = presets[preset_name]
     kb = _open(dry_run)
     try:
@@ -587,11 +587,11 @@ def apply_vendor_preset(preset_name: str, dry_run: bool = False) -> str:
     finally:
         _close(kb)
     label = VENDOR_PRESET_LABELS.get(preset_name, preset_name)
-    return "förval '%s' (%d paket)" % (label, len(reports))
+    return "preset '%s' (%d packets)" % (label, len(reports))
 
 
 def apply_all(state: Dict, dry_run: bool = False) -> str:
-    """Skicka hela det enhetliga tillståndet (alla tangenter + logotyp + ljusramp)."""
+    """Send the entire unified state (all keys + logo + light bar)."""
     st = normalize_state(state)
     br = st["brightness"]
     key_entries = [(int(c), effective_rgb(hx, key_brightness_of(st, c), br)) for c, hx in st["keys"].items()]
@@ -603,7 +603,7 @@ def apply_all(state: Dict, dry_run: bool = False) -> str:
     if m["separated"]:
         chassis_entries = [(c, bar_rgb) for c in m["lightbar_codes"]] + [(c, logo_rgb) for c in m["logo_codes"]]
     else:
-        # Omappat läge: använd logotypfärgen (som hålls synkad med ljusramp i GUI:t)
+        # Unmapped mode: use the logo color (kept in sync with the light bar in the GUI)
         chassis_entries = [(c, logo_rgb) for c in m["logo_codes"]]
     if m["power_mapped"]:
         chassis_entries += [(c, effective_rgb(st["power"], st["power_brightness"], br)) for c in m["power_codes"]]
@@ -617,15 +617,15 @@ def apply_all(state: Dict, dry_run: bool = False) -> str:
         raise _translate(e) from e
     finally:
         _close(kb)
-    ptxt = ("strömknapp #%s" % st["power"]) if m["power_mapped"] else "strömknapp följer ljusrampen"
-    return "%d tangenter, logotyp #%s, ljusramp #%s, %s (ljusstyrka %d %%)" % (
+    ptxt = ("power button #%s" % st["power"]) if m["power_mapped"] else "power button follows the light bar"
+    return "%d keys, logo #%s, light bar #%s, %s (brightness %d %%)" % (
         nk, st["logo"], st["lightbar"], ptxt, br
     )
 
 
 def test_chassis_codes(lit_codes: Iterable[int], off_codes: Iterable[int],
                        color: str = "00ff00", dry_run: bool = False) -> int:
-    """För LED-mapparen: tänd lit_codes i color och släck off_codes utan att röra tangentbordet."""
+    """For the LED mapper: light lit_codes in color and turn off off_codes without touching the keyboard."""
     rgb = hex_to_rgb(color)
     entries: List[Tuple[int, Tuple[int, int, int]]] = []
     lit_set = {int(c) for c in lit_codes}

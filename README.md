@@ -1,30 +1,30 @@
 # MSI RGB Control
 
-Graphical Linux tool for controlling RGB lighting on MSI laptops that use the SteelSeries KLC controller (`1038:1122`). The application window title is **MSI RGB-styrning**, and this repository ships version **2.3**. The GUI is currently in Swedish. It is built with PySide6 / Qt 6 and runs on both Wayland and X11.
+Graphical Linux tool for controlling RGB lighting on MSI laptops that use the SteelSeries KLC controller (`1038:1122`). The application window title is **MSI RGB Control**, and this repository ships version **2.4**. The GUI is in English. It is built with PySide6 / Qt 6 and runs on both Wayland and X11.
 
 You can colour each key individually, set brightness per key, control the lid logo and the front light bar, save favourites, and apply built-in profiles — without `sudo` once the udev rule is in place.
 
 ![Per-key tab](docs/screenshots/per-key.png)
 
-*Tab 1, **Per tangent** (Per key): interactive MSI Stealth A18 AI+ keyboard map, paint mode, group selection, and per-key brightness.*
+*Tab 1, **Per Key**: interactive MSI Stealth A18 AI+ keyboard map, paint mode, group selection, and per-key brightness.*
 
 ![Logo, light bar, and profiles tab](docs/screenshots/logo-lightbar-profiles.png)
 
-*Tab 2, **Logotyp, ljusramp & profiler** (Logo, light bar & profiles): separate logo and light-bar colours, the LED mapper, and all 19 built-in presets.*
+*Tab 2, **Logo, Light Bar & Profiles**: separate logo and light-bar colours, the LED mapper, and all 19 built-in presets.*
 
 ![Favorites tab](docs/screenshots/favorites.png)
 
-*Tab 3, **Favoriter** (Favorites): save and restore complete layouts, including per-key colours, logo, light bar, and brightness.*
+*Tab 3, **Favorites**: save and restore complete layouts, including per-key colours, logo, light bar, and brightness.*
 
 ## Introduction
 
 MSI RGB Control keeps the keyboard, lid logo, front light bar, and power button (`⏻`) in one shared state. Changes are sent as targeted HID writes to the controller, so you can adjust one zone without overwriting the others.
 
-On startup the app loads the last saved state from `~/.config/msi-rgb-control/` and shows whether the controller is reachable. The top bar has global brightness (0–100 %), the **Använd direkt** (Apply immediately) checkbox, **Skicka allt** (Send all), and **Allt av** (All off). Three tabs cover everyday use:
+On startup the app loads the last saved state from `~/.config/msi-rgb-control/` and shows whether the controller is reachable. The top bar has global brightness (0–100 %), the **Apply immediately** checkbox, **Send all**, and **All off**. Three tabs cover everyday use:
 
-1. **Per tangent** — click, drag, or paint on the keyboard map.
-2. **Logotyp, ljusramp & profiler** — chassis lighting and ready-made presets.
-3. **Favoriter** — save and restore complete layouts.
+1. **Per Key** — click, drag, or paint on the keyboard map.
+2. **Logo, Light Bar & Profiles** — chassis lighting and ready-made presets.
+3. **Favorites** — save and restore complete layouts.
 
 This project is unofficial and is not affiliated with MSI or SteelSeries.
 
@@ -32,13 +32,13 @@ This project is unofficial and is not affiliated with MSI or SteelSeries.
 
 - **Per-key RGB and per-key brightness (0–100 %).** Every physical key has its own colour and its own brightness. Global brightness then scales the whole layout on top of that.
 - **Exact MSI Stealth A18 AI+ layout.** The map follows the US layout, including the function row, numeric keypad, arrow keys, Copilot key, and power button. `⏻` is linked directly to the logo/light bar: until the power button has its own mapped LED codes, it follows the chassis lighting.
-- **Paint mode (*Målarläge*).** Turn on paint mode and click or drag to paint with the selected colour and brightness. With paint mode off, select keys (click, Ctrl+click, or drag) and use **Färglägg markerade** (Colour selected), **Släck markerade** (Turn selected off), or **Färglägg alla** (Colour all).
-- **Quick-select groups.** The buttons **Alla** (All), **WASD**, **Pilar** (Arrows), **F-rad** (F-row), **Sifferrad** (Number row), **Bokstäver** (Letters), **Modifierare** (Modifiers), **Numpad**, and **Rensa** (Clear).
+- **Paint mode.** Turn on paint mode and click or drag to paint with the selected colour and brightness. With paint mode off, select keys (click, Ctrl+click, or drag) and use **Color selected**, **Turn selected off**, or **Color all**.
+- **Quick-select groups.** The buttons **All**, **WASD**, **Arrows**, **F-row**, **Number row**, **Letters**, **Modifiers**, **Numpad**, and **Clear**.
 - **Favorites.** Save the complete state — per-key colours, per-key brightness, logo, light bar, power button, and global brightness — to `~/.config/msi-rgb-control/favorites.json`.
 - **Separate logo and light-bar controls.** Dedicated colour pickers for the logo on the back of the lid and the light bar along the front edge. A built-in LED mapper uses binary search (about 7 clicks) plus manual hex entry to find which KLC codes belong to the logo, light bar, and power button. The map is stored in `led_map.json`.
 - **All 19 built-in presets.**
-  - 11 `msi-lightbar` profiles: Night, Amber, Glow (with light bar), Red, Christmas, Matrix, Ocean, Lava, Synthwave, Grape, and Rainbow. In the Swedish UI these appear as Natt, Bärnsten, Glöd (med ljusramp), Röd, Jul, Matrix, Hav, Lava, Synthwave, Druva, and Regnbåge. They fill every key in the shared state.
-  - 8 `msi-perkeyrgb` SteelSeries hardware presets: Default, Aqua, Chakra, Disco, Drain, Freeway, Rainbow split, and Roulette. In the Swedish UI these appear as Standard, Aqua, Chakra, Disco, Drain, Freeway, Regnbåge delad, and Roulette. They send the keyboard’s built-in modes straight to the controller.
+  - 11 `msi-lightbar` profiles: Night, Amber, Glow (with light bar), Red, Christmas, Matrix, Ocean, Lava, Synthwave, Grape, and Rainbow. They fill every key in the shared state.
+  - 8 `msi-perkeyrgb` SteelSeries hardware presets: Default, Aqua, Chakra, Disco, Drain, Freeway, Rainbow split, and Roulette. They send the keyboard’s built-in modes straight to the controller.
 - **Wayland and X11 support.** Qt 6 / PySide6 with the Fusion style. The window opens large enough for the content (at least about 1120×860) and scrolls if the screen is smaller.
 - **Unified state and targeted `0x0e` matrix writes.** Everything is stored under `~/.config/msi-rgb-control/` (`state.json`, `favorites.json`, `led_map.json`). Writes use packet sizes that avoid the firmware region IDs `0x0b`, `0x18`, `0x24`, and `0x2a`, so changing the logo or light bar does not overwrite the keyboard, and a key change sends only the keys that changed.
 
@@ -61,7 +61,7 @@ sudo cp udev/99-msi-rgb-control.rules /etc/udev/rules.d/
 sudo udevadm control --reload-rules && sudo udevadm trigger
 ```
 
-If the controller was already connected, unplug and reconnect it, or log out and back in so the active session receives `uaccess`. After that a normal user can open the HID node without `sudo`. The app shows **Kontroller 1038:1122 redo** (Controller 1038:1122 ready) when permissions are correct.
+If the controller was already connected, unplug and reconnect it, or log out and back in so the active session receives `uaccess`. After that a normal user can open the HID node without `sudo`. The app shows **Controller 1038:1122 ready** when permissions are correct.
 
 The rule in `udev/99-msi-rgb-control.rules` is:
 
@@ -109,7 +109,7 @@ mkdir -p ~/.local/share/applications
 cat > ~/.local/share/applications/msi-rgb-control.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=MSI RGB-styrning
+Name=MSI RGB Control
 Comment=Control RGB lighting on the MSI laptop
 Exec=/path/to/MSI-RGB-Control.AppImage
 Icon=msi-rgb-control

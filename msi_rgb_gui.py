@@ -1,4 +1,4 @@
-"""MSI RGB-styrning v2 - svenskt GUI (PySide6) med per-tangent, logotyp, ljusramp & profiler."""
+"""MSI RGB Control v2.4 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
 from __future__ import annotations
 
 import os
@@ -18,10 +18,10 @@ import backend
 import keyboard_layout
 
 SWATCHES = [
-    ("Röd", "ff0000"), ("Orange", "ff6600"), ("Bärnsten", "ffaa00"), ("Gul", "ffff00"),
-    ("Lime", "88ff00"), ("Grön", "00ff00"), ("Turkos", "00ffaa"), ("Cyan", "00ffff"),
-    ("Ljusblå", "00aaff"), ("Blå", "0000ff"), ("Lila", "8a2be2"), ("Magenta", "ff00ff"),
-    ("Rosa", "ff1493"), ("Varmvit", "ff9944"), ("Vit", "ffffff"), ("Av", "000000"),
+    ("Red", "ff0000"), ("Orange", "ff6600"), ("Amber", "ffaa00"), ("Yellow", "ffff00"),
+    ("Lime", "88ff00"), ("Green", "00ff00"), ("Teal", "00ffaa"), ("Cyan", "00ffff"),
+    ("Light blue", "00aaff"), ("Blue", "0000ff"), ("Purple", "8a2be2"), ("Magenta", "ff00ff"),
+    ("Pink", "ff1493"), ("Warm white", "ff9944"), ("White", "ffffff"), ("Off", "000000"),
 ]
 
 PROFILE_ORDER = [
@@ -99,7 +99,7 @@ def _contrast_text(r: int, g: int, b: int) -> str:
 
 # ================================================== Interactive Keyboard
 class KeyTile(QLabel):
-    """En enskild klick-/dragbar tangent i tangentbordskartan."""
+    """A single clickable/draggable key in the keyboard map."""
 
     def __init__(self, spec: Dict, parent=None):
         super().__init__(spec["label"], parent)
@@ -115,7 +115,7 @@ class KeyTile(QLabel):
         if self.rgb_capable:
             self.setCursor(Qt.PointingHandCursor)
         else:
-            self.setToolTip("Strömknapp")
+            self.setToolTip("Power button")
         self.is_power = bool(spec.get("power"))
         self.refresh_style(100)
 
@@ -137,12 +137,12 @@ class KeyTile(QLabel):
             bg = "#14161c"
             fg = "#777e90"
         elif r == 0 and g == 0 and b == 0:
-            # Nedtonad till 0 %: visa fargen mycket morkt sa tangenten anda gar att kanna igen
+            # Dimmed to 0%: show the color very dark so the key is still recognizable
             r0, g0, b0 = backend.hex_to_rgb(self.hex_color)
             bg = "#%02x%02x%02x" % (r0 // 8, g0 // 8, b0 // 8)
             fg = "#8b91a1"
         else:
-            # Lyft svagt sa aven nedtonade tangenter visar sin farg tydligt
+            # Lift slightly so dimmed keys still show their color clearly
             lift = 0.22
             f = max(r, g, b) / 255.0
             k = lift + (1.0 - lift) * (f ** 0.6) / max(f, 1e-6) if f > 0 else 1.0
@@ -168,19 +168,19 @@ class KeyTile(QLabel):
         )
         if getattr(self, "is_power", False):
             if getattr(self, "power_mapped", False):
-                self.setToolTip("Strömknapp (⏻) – #%s, ljusstyrka %d %%" % (self.hex_color, self.key_brightness))
+                self.setToolTip("Power button (⏻) – #%s, brightness %d %%" % (self.hex_color, self.key_brightness))
             elif getattr(self, "chassis_separated", False):
-                self.setToolTip("Ljusramp / ⏻ – #%s, ljusstyrka %d %% (styr ljusrampen direkt)" % (self.hex_color, self.key_brightness))
+                self.setToolTip("Light bar / ⏻ – #%s, brightness %d %% (controls the light bar directly)" % (self.hex_color, self.key_brightness))
             else:
-                self.setToolTip("Logotyp / ljusramp (⏻) – #%s, ljusstyrka %d %% (styr logotyp och ljusramp direkt)" % (self.hex_color, self.key_brightness))
+                self.setToolTip("Logo / light bar (⏻) – #%s, brightness %d %% (controls the logo and light bar directly)" % (self.hex_color, self.key_brightness))
         else:
-            self.setToolTip("%s – #%s, ljusstyrka %d %% (kod %s)" % (
-                plain or "Mellanslag", self.hex_color, self.key_brightness,
+            self.setToolTip("%s – #%s, brightness %d %% (code %s)" % (
+                plain or "Space", self.hex_color, self.key_brightness,
                 ", ".join("0x%02x" % c for c in self.codes)))
 
 
 class KeyboardWidget(QWidget):
-    """MSI Stealth A18 AI+-tangentbord med klick, Ctrl-klick och dra. Hoga tangenter (+, Enter) spanner tva rader."""
+    """MSI Stealth A18 AI+ keyboard with click, Ctrl-click, and drag. Tall keys (+, Enter) span two rows."""
 
     selectionChanged = Signal(set)
     keysPainted = Signal(list)
@@ -231,7 +231,7 @@ class KeyboardWidget(QWidget):
 
     def load_state(self, keys: Dict[str, str], key_brightness: Dict[str, int], brightness: int,
                    power: Optional[Tuple[str, int, bool, str]] = None):
-        """power = (farg, ljusstyrka, mappad, ljusrampens farg)"""
+        """power = (color, brightness, mapped, light bar color)"""
         self.brightness = brightness
         for tile in self.tiles:
             if not tile.codes:
@@ -331,11 +331,11 @@ class KeyboardWidget(QWidget):
 
 # ============================================ Built-in LED Mapper Dialog
 class LedMapperDialog(QDialog):
-    """Guidad binärsökning (~7 klick) + manuell hex-inmatning för att separera logotyp & ljusramp."""
+    """Guided binary search (~7 clicks) + manual hex entry to separate logo & light bar."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Mappa logotyp, ljusramp och strömknapp")
+        self.setWindowTitle("Map logo, light bar, and power button")
         self.resize(560, 460)
         self.setModal(True)
 
@@ -359,23 +359,23 @@ class LedMapperDialog(QDialog):
         lay.setSpacing(12)
 
         intro = QLabel(
-            "På MSI Stealth A18 AI+ (SteelSeries KLC 1038:1122) ligger logotypen, ljusrampen och "
-            "strömknappen bland %d delade LED-koder i samma matris. Med snabbsökningen hittar du rätt kod(er) "
-            "på cirka 7 klick utan att röra tangentbordet." % len(self.all_codes)
+            "On the MSI Stealth A18 AI+ (SteelSeries KLC 1038:1122), the logo, light bar, and "
+            "power button sit among %d shared LED codes in the same matrix. Quick search finds the right code(s) "
+            "in about 7 clicks without touching the keyboard." % len(self.all_codes)
         )
         intro.setWordWrap(True)
         intro.setObjectName("hint")
         lay.addWidget(intro)
 
-        # --- Snabbsökning
+        # --- Quick search
         c, cl = card()
-        cl.addWidget(section("Snabb sökning (halveringsmetoden)"))
+        cl.addWidget(section("Quick search (binary search)"))
         trow = QHBoxLayout()
-        trow.addWidget(QLabel("Jag vill hitta:"))
-        self.rb_logo = QRadioButton("Logotyp")
+        trow.addWidget(QLabel("I want to find:"))
+        self.rb_logo = QRadioButton("Logo")
         self.rb_logo.setChecked(True)
-        self.rb_bar = QRadioButton("Ljusramp")
-        self.rb_power = QRadioButton("Strömknapp")
+        self.rb_bar = QRadioButton("Light bar")
+        self.rb_power = QRadioButton("Power button")
         grp = QButtonGroup(self)
         grp.addButton(self.rb_logo)
         grp.addButton(self.rb_bar)
@@ -384,22 +384,22 @@ class LedMapperDialog(QDialog):
         trow.addWidget(self.rb_bar)
         trow.addWidget(self.rb_power)
         trow.addStretch()
-        self.start_btn = QPushButton("Starta sökning")
+        self.start_btn = QPushButton("Start search")
         self.start_btn.setObjectName("primary")
         self.start_btn.clicked.connect(self.start_search)
         trow.addWidget(self.start_btn)
         cl.addLayout(trow)
 
-        self.step_label = QLabel("Klicka på 'Starta sökning' för att tända hälften av LED-koderna grönt.")
+        self.step_label = QLabel("Click 'Start search' to light half of the LED codes green.")
         self.step_label.setWordWrap(True)
         cl.addWidget(self.step_label)
 
         ans_row = QHBoxLayout()
-        self.yes_btn = QPushButton("Ja, den lyser grönt")
+        self.yes_btn = QPushButton("Yes, it is lit green")
         self.yes_btn.setObjectName("primary")
         self.yes_btn.setEnabled(False)
         self.yes_btn.clicked.connect(lambda: self.answer(True))
-        self.no_btn = QPushButton("Nej, den är släckt")
+        self.no_btn = QPushButton("No, it is off")
         self.no_btn.setEnabled(False)
         self.no_btn.clicked.connect(lambda: self.answer(False))
         ans_row.addWidget(self.yes_btn)
@@ -408,32 +408,32 @@ class LedMapperDialog(QDialog):
         cl.addLayout(ans_row)
         lay.addWidget(c)
 
-        # --- Manuell mappning
+        # --- Manual mapping
         c, cl = card()
-        cl.addWidget(section("Sparade LED-koder (hex, t.ex. 87, 88 eller 01-03)"))
+        cl.addWidget(section("Saved LED codes (hex, e.g. 87, 88 or 01-03)"))
         g = QGridLayout()
         g.setSpacing(8)
-        g.addWidget(QLabel("Logotyp:"), 0, 0)
+        g.addWidget(QLabel("Logo:"), 0, 0)
         self.logo_edit = QLineEdit()
-        self.logo_edit.setPlaceholderText("t.ex. 01 eller 87, 88")
+        self.logo_edit.setPlaceholderText("e.g. 01 or 87, 88")
         g.addWidget(self.logo_edit, 0, 1)
-        b_test_logo = QPushButton("Testa grönt")
+        b_test_logo = QPushButton("Test green")
         b_test_logo.clicked.connect(lambda: self.test_manual(self.logo_edit.text()))
         g.addWidget(b_test_logo, 0, 2)
 
-        g.addWidget(QLabel("Ljusramp:"), 1, 0)
+        g.addWidget(QLabel("Light bar:"), 1, 0)
         self.bar_edit = QLineEdit()
-        self.bar_edit.setPlaceholderText("lämna tomt = alla övriga chassi-LED:er")
+        self.bar_edit.setPlaceholderText("leave empty = all remaining chassis LEDs")
         g.addWidget(self.bar_edit, 1, 1)
-        b_test_bar = QPushButton("Testa grönt")
+        b_test_bar = QPushButton("Test green")
         b_test_bar.clicked.connect(lambda: self.test_manual(self.bar_edit.text()))
         g.addWidget(b_test_bar, 1, 2)
 
-        g.addWidget(QLabel("Strömknapp:"), 2, 0)
+        g.addWidget(QLabel("Power button:"), 2, 0)
         self.power_edit = QLineEdit()
-        self.power_edit.setPlaceholderText("LED-koden för strömknappen uppe till höger")
+        self.power_edit.setPlaceholderText("LED code for the power button in the top-right corner")
         g.addWidget(self.power_edit, 2, 1)
-        b_test_power = QPushButton("Testa grönt")
+        b_test_power = QPushButton("Test green")
         b_test_power.clicked.connect(lambda: self.test_manual(self.power_edit.text()))
         g.addWidget(b_test_power, 2, 2)
         cl.addLayout(g)
@@ -444,16 +444,16 @@ class LedMapperDialog(QDialog):
         cl.addWidget(self.msg_label)
         lay.addWidget(c)
 
-        # --- Knappar
+        # --- Buttons
         brow = QHBoxLayout()
-        reset_btn = QPushButton("Återställ (rensa mappning)")
+        reset_btn = QPushButton("Reset (clear mapping)")
         reset_btn.setObjectName("danger")
         reset_btn.clicked.connect(self.reset_map)
         brow.addWidget(reset_btn)
         brow.addStretch()
-        cancel_btn = QPushButton("Avbryt")
+        cancel_btn = QPushButton("Cancel")
         cancel_btn.clicked.connect(self.reject)
-        save_btn = QPushButton("Spara och stäng")
+        save_btn = QPushButton("Save and close")
         save_btn.setObjectName("primary")
         save_btn.clicked.connect(self.save_and_close)
         brow.addWidget(cancel_btn)
@@ -470,8 +470,8 @@ class LedMapperDialog(QDialog):
 
     def _target_name(self) -> str:
         if self.rb_logo.isChecked():
-            return "logotypen"
-        return "strömknappen" if self.rb_power.isChecked() else "ljusrampen"
+            return "the logo"
+        return "the power button" if self.rb_power.isChecked() else "the light bar"
 
     def start_search(self):
         already = set(self.logo_codes) | set(self.bar_codes) | set(self.power_codes)
@@ -498,7 +498,7 @@ class LedMapperDialog(QDialog):
             self.no_btn.setEnabled(False)
             self._searching = False
             self.step_label.setText(
-                "Hittade kod 0x%02x för %s! Om %s har fler LED:er kan du klicka 'Starta sökning' igen."
+                "Found code 0x%02x for %s! If %s has more LEDs, click 'Start search' again."
                 % (found, self._target_name(), self._target_name())
             )
             return
@@ -509,12 +509,12 @@ class LedMapperDialog(QDialog):
         try:
             backend.test_chassis_codes(self._half_a, self.all_codes, color="00ff00")
         except backend.RGBError as e:
-            self.msg_label.setText("Fel: %s" % e)
+            self.msg_label.setText("Error: %s" % e)
             return
         self.yes_btn.setEnabled(True)
         self.no_btn.setEnabled(True)
         self.step_label.setText(
-            "Testar %d av %d återstående koder (0x%02x–0x%02x). Lyser %s grönt nu?"
+            "Testing %d of %d remaining codes (0x%02x–0x%02x). Is %s lit green now?"
             % (len(self._half_a), len(self._candidates), self._half_a[0], self._half_a[-1], self._target_name())
         )
 
@@ -528,19 +528,19 @@ class LedMapperDialog(QDialog):
         try:
             codes = backend.parse_hex_code_list(text)
             if not codes:
-                self.msg_label.setText("Ange minst en hex-kod för att testa.")
+                self.msg_label.setText("Enter at least one hex code to test.")
                 return
             backend.test_chassis_codes(codes, self.all_codes, color="00ff00")
-            self.msg_label.setText("Tände %d kod(er) grönt: %s" % (len(codes), self._fmt(codes)))
+            self.msg_label.setText("Lit %d code(s) green: %s" % (len(codes), self._fmt(codes)))
         except backend.RGBError as e:
-            self.msg_label.setText("Fel: %s" % e)
+            self.msg_label.setText("Error: %s" % e)
 
     def reset_map(self):
         self.logo_codes = []
         self.bar_codes = []
         self.power_codes = []
         self._refresh_summary()
-        self.msg_label.setText("Mappningen rensad. Klicka 'Spara och stäng' för att återställa.")
+        self.msg_label.setText("Mapping cleared. Click 'Save and close' to apply.")
 
     def save_and_close(self):
         try:
@@ -548,7 +548,7 @@ class LedMapperDialog(QDialog):
             bar = backend.parse_hex_code_list(self.bar_edit.text())
             power = backend.parse_hex_code_list(self.power_edit.text())
         except backend.RGBError as e:
-            self.msg_label.setText("Fel: %s" % e)
+            self.msg_label.setText("Error: %s" % e)
             return
         backend.save_led_map(logo, bar, power)
         self.accept()
@@ -556,7 +556,7 @@ class LedMapperDialog(QDialog):
 
 # =============================================== Reusable Zone Color Card
 class ZoneColorCard(QFrame):
-    """Kompakt färgkort för en separat zon (Logotyp eller Ljusramp)."""
+    """Compact color card for a separate zone (Logo or Light bar)."""
 
     colorApplied = Signal(str)
 
@@ -583,7 +583,7 @@ class ZoneColorCard(QFrame):
         self.preview.setFixedSize(56, 36)
         row.addWidget(self.preview)
 
-        pick = QPushButton("Välj färg…")
+        pick = QPushButton("Pick color…")
         pick.clicked.connect(self._pick)
         row.addWidget(pick)
 
@@ -596,12 +596,12 @@ class ZoneColorCard(QFrame):
         row.addWidget(self.hex_edit)
         row.addStretch()
 
-        off_btn = QPushButton("Stäng av")
+        off_btn = QPushButton("Turn off")
         off_btn.setObjectName("danger")
         off_btn.clicked.connect(lambda: self._set_and_emit("000000"))
         row.addWidget(off_btn)
 
-        apply_btn = QPushButton("Använd")
+        apply_btn = QPushButton("Apply")
         apply_btn.setObjectName("primary")
         apply_btn.clicked.connect(lambda: self.colorApplied.emit(self.hex_color))
         row.addWidget(apply_btn)
@@ -642,7 +642,7 @@ class ZoneColorCard(QFrame):
 
     def _pick(self):
         dlg = QColorDialog(QColor("#" + self.hex_color), self)
-        dlg.setWindowTitle("Välj färg")
+        dlg.setWindowTitle("Pick color")
         dlg.setOption(QColorDialog.DontUseNativeDialog, True)
         if dlg.exec():
             self._set_and_emit(dlg.currentColor().name().lstrip("#"))
@@ -663,7 +663,7 @@ class ZoneColorCard(QFrame):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("MSI RGB-styrning")
+        self.setWindowTitle("MSI RGB Control")
         self.setMinimumSize(900, 560)
 
         self.state = backend.load_state()
@@ -711,7 +711,7 @@ class MainWindow(QMainWindow):
         head = QHBoxLayout()
         titles = QVBoxLayout()
         titles.setSpacing(2)
-        t = QLabel("MSI RGB-styrning")
+        t = QLabel("MSI RGB Control")
         t.setObjectName("title")
         s = QLabel("MSI Stealth A18 AI+ · SteelSeries KLC %s" % backend.USB_ID_TEXT)
         s.setObjectName("subtitle")
@@ -724,11 +724,11 @@ class MainWindow(QMainWindow):
         head.addWidget(self.device_badge, alignment=Qt.AlignRight | Qt.AlignVCenter)
         outer.addLayout(head)
 
-        # --- Global kontrollrad (ljusstyrka + direkt + allt av)
+        # --- Global control row (brightness + live + all off)
         gbar, gl = card((12, 8, 12, 8))
         grow = QHBoxLayout()
         grow.setSpacing(12)
-        grow.addWidget(QLabel("Ljusstyrka:"))
+        grow.addWidget(QLabel("Brightness:"))
         self.bright_slider = QSlider(Qt.Horizontal)
         self.bright_slider.setRange(0, 100)
         self.bright_slider.setValue(self.state["brightness"])
@@ -739,41 +739,41 @@ class MainWindow(QMainWindow):
         self.bright_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         grow.addWidget(self.bright_label)
 
-        self.live_check = QCheckBox("Använd direkt")
+        self.live_check = QCheckBox("Apply immediately")
         self.live_check.setChecked(self.state["live"])
         self.live_check.toggled.connect(self._live_toggled)
         grow.addWidget(self.live_check)
 
-        apply_all_btn = QPushButton("Skicka allt")
+        apply_all_btn = QPushButton("Send all")
         apply_all_btn.setObjectName("primary")
-        apply_all_btn.setToolTip("Skicka alla tangentfärger, logotyp och ljusramp till datorn")
+        apply_all_btn.setToolTip("Send all key colors, the logo, and the light bar to the computer")
         apply_all_btn.clicked.connect(self.apply_full_state)
         grow.addWidget(apply_all_btn)
 
-        all_off_btn = QPushButton("Allt av")
+        all_off_btn = QPushButton("All off")
         all_off_btn.setObjectName("danger")
         all_off_btn.clicked.connect(self.all_off)
         grow.addWidget(all_off_btn)
         gl.addLayout(grow)
         outer.addWidget(gbar)
 
-        # --- Flikar
+        # --- Tabs
         self.tabs = QTabWidget()
-        self.tabs.addTab(self._scrollable(self._build_perkey_tab()), "Per tangent")
-        self.tabs.addTab(self._scrollable(self._build_chassis_profiles_tab()), "Logotyp, ljusramp && profiler")
-        self.tabs.addTab(self._scrollable(self._build_favorites_tab()), "Favoriter")
+        self.tabs.addTab(self._scrollable(self._build_perkey_tab()), "Per Key")
+        self.tabs.addTab(self._scrollable(self._build_chassis_profiles_tab()), "Logo, Light Bar && Profiles")
+        self.tabs.addTab(self._scrollable(self._build_favorites_tab()), "Favorites")
         outer.addWidget(self.tabs, 1)
 
         self.setCentralWidget(root)
         self._apply_startup_size()
         self.status = QStatusBar()
         self.setStatusBar(self.status)
-        self.status_label = QLabel("Redo")
+        self.status_label = QLabel("Ready")
         self.status.addWidget(self.status_label, 1)
 
     @staticmethod
     def _scrollable(page: QWidget) -> QScrollArea:
-        """Om fönstret görs mindre än innehållet visas rullningslister i stället för överlapp."""
+        """If the window is smaller than the content, scroll bars appear instead of overlap."""
         sc = QScrollArea()
         sc.setWidgetResizable(True)
         sc.setFrameShape(QFrame.NoFrame)
@@ -786,10 +786,10 @@ class MainWindow(QMainWindow):
         return sc
 
     def _apply_startup_size(self):
-        """Starta så stort att allt innehåll får plats (minst 1120x860), men inom skärmens yta."""
+        """Start large enough for all content (at least 1120x860), but within the screen area."""
         self.ensurePolished()
-        # Flikarnas innehåll ligger i rullningsytor, så mät sidornas egna storlekar
-        # och lägg till utrymmet för rubrik, global rad, flikrad och statusrad.
+        # Tab contents live in scroll areas, so measure each page's own size
+        # and add room for the header, global row, tab bar, and status bar.
         need_w, need_h = 0, 0
         for i in range(self.tabs.count()):
             page = self.tabs.widget(i).widget()
@@ -812,12 +812,12 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(0, 4, 0, 0)
         lay.setSpacing(10)
 
-        # Tangentbordskarta
+        # Keyboard map
         c, cl = card((12, 10, 12, 12))
         top = QHBoxLayout()
-        top.addWidget(section("Interaktivt tangentbord – MSI Stealth A18 AI+"))
+        top.addWidget(section("Interactive keyboard – MSI Stealth A18 AI+"))
         top.addStretch()
-        self.sel_label = QLabel("0 tangenter markerade")
+        self.sel_label = QLabel("0 keys selected")
         self.sel_label.setObjectName("hint")
         top.addWidget(self.sel_label)
         cl.addLayout(top)
@@ -827,38 +827,38 @@ class MainWindow(QMainWindow):
         self.kb_widget.keysPainted.connect(self._on_keys_painted)
         cl.addWidget(self.kb_widget)
 
-        # Snabbmarkering av grupper
+        # Quick-select groups
         g_row = QHBoxLayout()
         g_row.setSpacing(6)
-        g_row.addWidget(QLabel("Markera:"))
+        g_row.addWidget(QLabel("Select:"))
         groups = [
-            ("Alla", "all"), ("WASD", "wasd"), ("Pilar", "arrows"),
-            ("F-rad", "f_row"), ("Sifferrad", "num_row"), ("Bokstäver", "letters"),
-            ("Modifierare", "mods"), ("Numpad", "numpad"),
+            ("All", "all"), ("WASD", "wasd"), ("Arrows", "arrows"),
+            ("F-row", "f_row"), ("Number row", "num_row"), ("Letters", "letters"),
+            ("Modifiers", "mods"), ("Numpad", "numpad"),
         ]
         for label, key in groups:
             b = QPushButton(label)
             b.setObjectName("chip")
             b.clicked.connect(lambda _=False, k=key: self.select_group(k))
             g_row.addWidget(b)
-        clear_btn = QPushButton("Rensa")
+        clear_btn = QPushButton("Clear")
         clear_btn.setObjectName("chip")
         clear_btn.clicked.connect(lambda: self.kb_widget.set_selection(set()))
         g_row.addWidget(clear_btn)
         g_row.addStretch()
         cl.addLayout(g_row)
 
-        # Förvalda färgprofiler för alla tangenter (msi-lightbar + msi-perkeyrgb)
+        # Built-in color profiles for all keys (msi-lightbar + msi-perkeyrgb)
         prow = QHBoxLayout()
         prow.setSpacing(8)
-        prow.addWidget(QLabel("Förvald profil (alla tangenter):"))
+        prow.addWidget(QLabel("Preset profile (all keys):"))
         self.preset_combo = QComboBox()
         for name in PROFILE_ORDER:
             self.preset_combo.addItem(backend.PROFILE_LABELS.get(name, name), ("profile", name))
         for vp in backend.vendor_presets():
             self.preset_combo.addItem(backend.VENDOR_PRESET_LABELS.get(vp, vp), ("vendor", vp))
         prow.addWidget(self.preset_combo)
-        b_apply_preset = QPushButton("Använd på alla tangenter")
+        b_apply_preset = QPushButton("Apply to all keys")
         b_apply_preset.setObjectName("primary")
         b_apply_preset.clicked.connect(self.apply_selected_preset_to_keys)
         prow.addWidget(b_apply_preset)
@@ -866,7 +866,7 @@ class MainWindow(QMainWindow):
         cl.addLayout(prow)
         lay.addWidget(c)
 
-        # Färgväljare för tangenter
+        # Color picker for keys
         c, cl = card((14, 10, 14, 12))
         crow = QHBoxLayout()
         crow.setSpacing(10)
@@ -874,7 +874,7 @@ class MainWindow(QMainWindow):
         self.key_preview.setFixedSize(56, 36)
         crow.addWidget(self.key_preview)
 
-        pick = QPushButton("Välj färg…")
+        pick = QPushButton("Pick color…")
         pick.clicked.connect(self.pick_key_color)
         crow.addWidget(pick)
 
@@ -886,22 +886,22 @@ class MainWindow(QMainWindow):
         self.key_hex.editingFinished.connect(self._key_hex_entered)
         crow.addWidget(self.key_hex)
 
-        self.paint_check = QCheckBox("Målarläge (klicka/dra för att måla direkt)")
+        self.paint_check = QCheckBox("Paint mode (click/drag to paint immediately)")
         self.paint_check.toggled.connect(self._toggle_paint_mode)
         crow.addWidget(self.paint_check)
         crow.addStretch()
 
-        b_sel = QPushButton("Färglägg markerade")
+        b_sel = QPushButton("Color selected")
         b_sel.setObjectName("primary")
         b_sel.clicked.connect(self.paint_selected)
         crow.addWidget(b_sel)
 
-        b_off = QPushButton("Släck markerade")
+        b_off = QPushButton("Turn selected off")
         b_off.setObjectName("danger")
         b_off.clicked.connect(self.turn_off_selected)
         crow.addWidget(b_off)
 
-        b_all = QPushButton("Färglägg alla")
+        b_all = QPushButton("Color all")
         b_all.clicked.connect(self.paint_all_keys)
         crow.addWidget(b_all)
         cl.addLayout(crow)
@@ -925,7 +925,7 @@ class MainWindow(QMainWindow):
 
         brow = QHBoxLayout()
         brow.setSpacing(10)
-        brow.addWidget(QLabel("Ljusstyrka (markerade tangenter):"))
+        brow.addWidget(QLabel("Brightness (selected keys):"))
         self.key_bright_slider = QSlider(Qt.Horizontal)
         self.key_bright_slider.setRange(0, 100)
         self.key_bright_slider.setValue(100)
@@ -936,14 +936,14 @@ class MainWindow(QMainWindow):
         self.key_bright_label.setFixedWidth(48)
         self.key_bright_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         brow.addWidget(self.key_bright_label)
-        self.key_bright_apply = QPushButton("Använd")
+        self.key_bright_apply = QPushButton("Apply")
         self.key_bright_apply.clicked.connect(self.apply_selected_brightness)
         brow.addWidget(self.key_bright_apply)
         cl.addLayout(brow)
 
         hint = QLabel(
-            "Tips: Klicka eller dra över tangenter för att markera (Ctrl+klick för fler), "
-            "eller slå på Målarläge för att måla direkt med vald färg och ljusstyrka. Ändringar här rör inte logotyp eller ljusramp."
+            "Tip: Click or drag across keys to select them (Ctrl+click for more), "
+            "or turn on Paint mode to paint immediately with the selected color and brightness. Changes here do not affect the logo or light bar."
         )
         hint.setObjectName("hint")
         cl.addWidget(hint)
@@ -960,15 +960,15 @@ class MainWindow(QMainWindow):
         left = QVBoxLayout()
         left.setSpacing(10)
 
-        self.logo_card = ZoneColorCard("Logotyp (baksidan av locket)", self.state["logo"])
+        self.logo_card = ZoneColorCard("Logo (back of the lid)", self.state["logo"])
         self.logo_card.colorApplied.connect(self.on_logo_applied)
         left.addWidget(self.logo_card)
 
-        self.bar_card = ZoneColorCard("Ljusramp (framkant)", self.state["lightbar"])
+        self.bar_card = ZoneColorCard("Light bar (front edge)", self.state["lightbar"])
         self.bar_card.colorApplied.connect(self.on_lightbar_applied)
         left.addWidget(self.bar_card)
 
-        # Mappningsbanner
+        # Mapping banner
         banner = QFrame()
         banner.setObjectName("banner")
         bl = QHBoxLayout(banner)
@@ -978,17 +978,17 @@ class MainWindow(QMainWindow):
         self.map_label.setWordWrap(True)
         self.map_label.setObjectName("hint")
         bl.addWidget(self.map_label, 1)
-        map_btn = QPushButton("Mappa logotyp / ljusramp / strömknapp…")
+        map_btn = QPushButton("Map logo / light bar / power button…")
         map_btn.clicked.connect(self.open_led_mapper)
         bl.addWidget(map_btn)
         left.addWidget(banner)
         left.addStretch()
         cols.addLayout(left, 3)
 
-        # Profiler
+        # Profiles
         right = QVBoxLayout()
         c, cl = card()
-        cl.addWidget(section("Färdiga profiler (msi-lightbar)"))
+        cl.addWidget(section("Built-in profiles (msi-lightbar)"))
         pg = QGridLayout()
         pg.setSpacing(8)
         self.profile_buttons: Dict[str, QPushButton] = {}
@@ -999,21 +999,21 @@ class MainWindow(QMainWindow):
             self.profile_buttons[name] = b
             pg.addWidget(b, i // 2, i % 2)
         cl.addLayout(pg)
-        cl.addWidget(section("Inbyggda förval (msi-perkeyrgb)"))
+        cl.addWidget(section("Built-in presets (msi-perkeyrgb)"))
         vg = QGridLayout()
         vg.setSpacing(6)
         for i, vp in enumerate(backend.vendor_presets()):
             short = backend.VENDOR_PRESET_LABELS.get(vp, vp).replace(" (msi-perkeyrgb)", "")
             b = QPushButton(short)
             b.setObjectName("chip")
-            b.setToolTip("Skickar SteelSeries hårdvaruförval '%s' via msi-perkeyrgb" % vp)
+            b.setToolTip("Sends the SteelSeries hardware preset '%s' via msi-perkeyrgb" % vp)
             b.clicked.connect(lambda _=False, n=vp: self.apply_vendor_preset(n))
             vg.addWidget(b, i // 2, i % 2)
         cl.addLayout(vg)
 
         hint = QLabel(
-            "msi-lightbar-profiler fyller i alla tangenter i det gemensamma tillståndet. "
-            "msi-perkeyrgb-förval skickar tangentbordets inbyggda SteelSeries-lägen direkt till kontrollern."
+            "msi-lightbar profiles fill every key in the shared state. "
+            "msi-perkeyrgb presets send the keyboard's built-in SteelSeries modes straight to the controller."
         )
         hint.setObjectName("hint")
         hint.setWordWrap(True)
@@ -1028,27 +1028,27 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(w)
         lay.setContentsMargins(0, 4, 0, 0)
         c, cl = card()
-        cl.addWidget(section("Sparade favoriter (inkl. per-tangent, logotyp, ljusramp och ljusstyrka)"))
+        cl.addWidget(section("Saved favorites (including per-key, logo, light bar, and brightness)"))
         self.fav_list = QListWidget()
         self.fav_list.itemDoubleClicked.connect(lambda _i: self.load_favorite())
         cl.addWidget(self.fav_list, 1)
 
         frow = QHBoxLayout()
-        b_save = QPushButton("Spara nuvarande layout…")
+        b_save = QPushButton("Save current layout…")
         b_save.setObjectName("primary")
         b_save.clicked.connect(self.save_favorite)
         frow.addWidget(b_save)
-        b_load = QPushButton("Ladda")
+        b_load = QPushButton("Load")
         b_load.clicked.connect(self.load_favorite)
         frow.addWidget(b_load)
-        b_del = QPushButton("Ta bort")
+        b_del = QPushButton("Delete")
         b_del.setObjectName("danger")
         b_del.clicked.connect(self.delete_favorite)
         frow.addWidget(b_del)
         frow.addStretch()
         cl.addLayout(frow)
 
-        hint = QLabel("Sparas i ~/.config/msi-rgb-control/favorites.json")
+        hint = QLabel("Saved in ~/.config/msi-rgb-control/favorites.json")
         hint.setObjectName("hint")
         cl.addWidget(hint)
         lay.addWidget(c, 1)
@@ -1062,17 +1062,17 @@ class MainWindow(QMainWindow):
     def _show_device_status(self):
         st = backend.device_status()
         if st["ok"]:
-            self.device_badge.setText("● Kontroller %s redo (%s)" % (st["usb_id"], ", ".join(st["writable"])))
+            self.device_badge.setText("● Controller %s ready (%s)" % (st["usb_id"], ", ".join(st["writable"])))
             self.device_badge.setStyleSheet("color: #6fdc8c;")
-            self.set_status("Redo. Välj tangenter, färg eller profil.")
+            self.set_status("Ready. Select keys, a color, or a profile.")
         elif st["nodes"]:
-            self.device_badge.setText("● Ingen skrivbehörighet till %s" % ", ".join(st["nodes"]))
+            self.device_badge.setText("● No write permission for %s" % ", ".join(st["nodes"]))
             self.device_badge.setStyleSheet("color: #ffb454;")
-            self.set_status("Behörighet saknas till RGB-kontrollern (%s)." % ", ".join(st["nodes"]), error=True)
+            self.set_status("Missing permission for the RGB controller (%s)." % ", ".join(st["nodes"]), error=True)
         else:
-            self.device_badge.setText("● RGB-kontrollern %s hittades inte" % st["usb_id"])
+            self.device_badge.setText("● RGB controller %s not found" % st["usb_id"])
             self.device_badge.setStyleSheet("color: #ff8a96;")
-            self.set_status("RGB-kontrollern (USB %s) hittades inte." % st["usb_id"], error=True)
+            self.set_status("RGB controller (USB %s) not found." % st["usb_id"], error=True)
 
     def _sync_ui(self):
         br = self.state["brightness"]
@@ -1102,37 +1102,37 @@ class MainWindow(QMainWindow):
 
     def _refresh_mapping_banner(self):
         m = backend.chassis_mapping()
-        ptxt = (" Strömknapp: separat (%d LED-koder)." % len(m["power_codes"])) if m["power_mapped"] \
-            else " Strömknapp: följer ljusrampen tills den mappas."
+        ptxt = (" Power button: separate (%d LED codes)." % len(m["power_codes"])) if m["power_mapped"] \
+            else " Power button: follows the light bar until it is mapped."
         if m["separated"]:
             self.map_label.setText(
-                "Separat styrning aktiv: Logotyp (%d LED-koder) och Ljusramp (%d LED-koder) styrs helt oberoende."
+                "Separate control active: Logo (%d LED codes) and Light bar (%d LED codes) are fully independent."
                 % (len(m["logo_codes"]), len(m["lightbar_codes"])) + ptxt
             )
-            self.logo_card.info_label.setText("%d LED-koder" % len(m["logo_codes"]))
-            self.bar_card.info_label.setText("%d LED-koder" % len(m["lightbar_codes"]))
+            self.logo_card.info_label.setText("%d LED codes" % len(m["logo_codes"]))
+            self.bar_card.info_label.setText("%d LED codes" % len(m["lightbar_codes"]))
         else:
             self.map_label.setText(
-                "Logotyp och ljusramp delar just nu på %d omappade KLC-koder (samma som msi-lightbar). "
-                "Kör 'Mappa logotyp / ljusramp / strömknapp…' (~7 klick) för att separera dem permanent på din dator."
+                "Logo and light bar currently share %d unmapped KLC codes (same as msi-lightbar). "
+                "Run 'Map logo / light bar / power button…' (~7 clicks) to separate them permanently on this computer."
                 % len(m["all_codes"]) + ptxt
             )
-            self.logo_card.info_label.setText("delad (omappad)")
-            self.bar_card.info_label.setText("delad (omappad)")
+            self.logo_card.info_label.setText("shared (unmapped)")
+            self.bar_card.info_label.setText("shared (unmapped)")
 
     def _refresh_favorites(self):
         self.fav_list.clear()
         for fav in self.favorites:
             unique_cols = sorted(set(fav["keys"].values()))
             if len(unique_cols) == 1:
-                kb_desc = "tangentbord #%s" % unique_cols[0]
+                kb_desc = "keyboard #%s" % unique_cols[0]
             else:
-                kb_desc = "per-tangent (%d färger)" % len(unique_cols)
+                kb_desc = "per-key (%d colors)" % len(unique_cols)
             prof = fav.get("active_profile")
             if prof:
-                kb_desc = "profil %s (%d färger)" % (backend.PROFILE_LABELS.get(prof, prof), len(unique_cols))
-            txt = "%s   —   %s · logotyp #%s · ljusramp #%s · strömknapp #%s · %d %%" % (
-                fav.get("name", "Namnlös"), kb_desc, fav["logo"], fav["lightbar"], fav.get("power", fav["lightbar"]), fav["brightness"]
+                kb_desc = "profile %s (%d colors)" % (backend.PROFILE_LABELS.get(prof, prof), len(unique_cols))
+            txt = "%s   —   %s · logo #%s · light bar #%s · power button #%s · %d %%" % (
+                fav.get("name", "Untitled"), kb_desc, fav["logo"], fav["lightbar"], fav.get("power", fav["lightbar"]), fav["brightness"]
             )
             self.fav_list.addItem(QListWidgetItem(txt))
 
@@ -1147,10 +1147,10 @@ class MainWindow(QMainWindow):
         try:
             res = fn()
         except backend.RGBError as e:
-            self.set_status("Fel: %s" % e, error=True)
+            self.set_status("Error: %s" % e, error=True)
             return False
         except Exception as e:  # noqa: BLE001
-            self.set_status("Oväntat fel: %s: %s" % (type(e).__name__, e), error=True)
+            self.set_status("Unexpected error: %s: %s" % (type(e).__name__, e), error=True)
             return False
         finally:
             QApplication.restoreOverrideCursor()
@@ -1162,7 +1162,7 @@ class MainWindow(QMainWindow):
         return sorted(c for c in codes if c >= 0), keyboard_layout.POWER_ID in codes
 
     def _set_power_state(self, color: Optional[str] = None, brightness: Optional[int] = None):
-        """Uppdatera ⏻ och håll logotyp/ljusramp i synk när ⏻ styr chassi-LED:erna."""
+        """Update ⏻ and keep logo/light bar in sync when ⏻ controls the chassis LEDs."""
         m = backend.chassis_mapping()
         if color is not None:
             self.state["power"] = color
@@ -1175,13 +1175,13 @@ class MainWindow(QMainWindow):
 
     def _send_power(self):
         self._run(lambda: backend.apply_power(self.state["power"], self.state["brightness"],
-                                              self.state["power_brightness"]), "Uppdaterade")
+                                              self.state["power_brightness"]), "Updated")
 
     # ------------------------------------------------------- per-key ops
     def _on_selection_changed(self, codes: Set[int]):
-        # Räkna synliga tangenter snarare än råa koder
+        # Count visible keys rather than raw codes
         count = sum(1 for t in self.kb_widget.tiles if t.selected)
-        self.sel_label.setText("%d %s markerade" % (count, "tangent" if count == 1 else "tangenter"))
+        self.sel_label.setText("%d %s selected" % (count, "key" if count == 1 else "keys"))
         if codes:
             real = sorted(c for c in codes if c >= 0)
             if real:
@@ -1191,11 +1191,11 @@ class MainWindow(QMainWindow):
             if keyboard_layout.POWER_ID in codes:
                 m = backend.chassis_mapping()
                 if m["power_mapped"]:
-                    self.set_status("Strömknappen (⏻) markerad – välj färg eller ljusstyrka nedan.")
+                    self.set_status("Power button (⏻) selected – choose a color or brightness below.")
                 elif m["separated"]:
-                    self.set_status("Ljusramp / ⏻ markerad – ändringar här styr ljusrampen direkt.")
+                    self.set_status("Light bar / ⏻ selected – changes here control the light bar directly.")
                 else:
-                    self.set_status("Logotyp / ljusramp (⏻) markerad – ändringar här styr logotyp och ljusramp direkt.")
+                    self.set_status("Logo / light bar (⏻) selected – changes here control the logo and light bar directly.")
         self.key_bright_slider.setEnabled(bool(codes) or self.paint_check.isChecked())
 
     def select_group(self, group: str):
@@ -1216,7 +1216,7 @@ class MainWindow(QMainWindow):
 
     def pick_key_color(self):
         dlg = QColorDialog(QColor("#" + self.active_key_color), self)
-        dlg.setWindowTitle("Välj tangentfärg")
+        dlg.setWindowTitle("Pick key color")
         dlg.setOption(QColorDialog.DontUseNativeDialog, True)
         if dlg.exec():
             self.choose_key_swatch(dlg.currentColor().name().lstrip("#"))
@@ -1257,11 +1257,11 @@ class MainWindow(QMainWindow):
             return
         batch = dict(self._pending_keys)
         self._pending_keys.clear()
-        self._run(lambda: backend.apply_keys(batch, self.state["brightness"], key_brightness=self.state["key_brightness"]), "Uppdaterade")
+        self._run(lambda: backend.apply_keys(batch, self.state["brightness"], key_brightness=self.state["key_brightness"]), "Updated")
 
     def paint_selected(self):
         if not self.kb_widget.selected_codes:
-            self.set_status("Markera minst en tangent först (eller slå på Målarläge).", error=True)
+            self.set_status("Select at least one key first (or turn on Paint mode).", error=True)
             return
         real, has_power = self._split_power(self.kb_widget.selected_codes)
         updates = {c: self.active_key_color for c in real}
@@ -1275,13 +1275,13 @@ class MainWindow(QMainWindow):
         self._sync_ui()
         if self.live_check.isChecked():
             if updates:
-                self._run(lambda: backend.apply_keys(updates, self.state["brightness"], key_brightness=self.state["key_brightness"]), "Färglade")
+                self._run(lambda: backend.apply_keys(updates, self.state["brightness"], key_brightness=self.state["key_brightness"]), "Colored")
             if has_power:
                 self._send_power()
 
     def turn_off_selected(self):
         if not self.kb_widget.selected_codes:
-            self.set_status("Markera minst en tangent först.", error=True)
+            self.set_status("Select at least one key first.", error=True)
             return
         real, has_power = self._split_power(self.kb_widget.selected_codes)
         updates = {c: "000000" for c in real}
@@ -1295,7 +1295,7 @@ class MainWindow(QMainWindow):
         self._sync_ui()
         if self.live_check.isChecked():
             if updates:
-                self._run(lambda: backend.apply_keys(updates, self.state["brightness"], key_brightness=self.state["key_brightness"]), "Släckte")
+                self._run(lambda: backend.apply_keys(updates, self.state["brightness"], key_brightness=self.state["key_brightness"]), "Turned off")
             if getattr(self, "_power_off_pending", False):
                 self._send_power()
         self._power_off_pending = False
@@ -1308,7 +1308,7 @@ class MainWindow(QMainWindow):
         self._persist()
         self._sync_ui()
         if self.live_check.isChecked():
-            self._run(lambda: backend.apply_keys(updates, self.state["brightness"], key_brightness=self.state["key_brightness"]), "Färglade alla tangenter")
+            self._run(lambda: backend.apply_keys(updates, self.state["brightness"], key_brightness=self.state["key_brightness"]), "Colored all keys")
 
 
     # ---------------------------------------------- per-key brightness
@@ -1359,11 +1359,11 @@ class MainWindow(QMainWindow):
         updates = {c: self.state["keys"].get(str(c), "000000") for c in codes}
         self._run(lambda: backend.apply_keys(updates, self.state["brightness"],
                                              key_brightness=self.state["key_brightness"]),
-                  "Ändrade ljusstyrka")
+                  "Changed brightness")
 
     def apply_selected_brightness(self):
         if not self.kb_widget.selected_codes:
-            self.set_status("Markera minst en tangent först.", error=True)
+            self.set_status("Select at least one key first.", error=True)
             return
         v = self.key_bright_slider.value()
         real, has_power = self._split_power(self.kb_widget.selected_codes)
@@ -1387,7 +1387,7 @@ class MainWindow(QMainWindow):
                 self.state["power_brightness"] = 100
         self._persist()
         self._reload_keyboard()
-        self._run(lambda: backend.apply_logo(hx, self.state["brightness"]), "Uppdaterade")
+        self._run(lambda: backend.apply_logo(hx, self.state["brightness"]), "Updated")
 
     def on_lightbar_applied(self, hx: str):
         m = backend.chassis_mapping()
@@ -1400,7 +1400,7 @@ class MainWindow(QMainWindow):
             self.logo_card.refresh(hx, self.state["brightness"])
         self._persist()
         self._reload_keyboard()
-        self._run(lambda: backend.apply_lightbar(hx, self.state["brightness"]), "Uppdaterade")
+        self._run(lambda: backend.apply_lightbar(hx, self.state["brightness"]), "Updated")
 
     def open_led_mapper(self):
         dlg = LedMapperDialog(self)
@@ -1408,7 +1408,7 @@ class MainWindow(QMainWindow):
             self._refresh_mapping_banner()
             self.apply_full_state()
         else:
-            # Återställ hårdvaran till nuvarande tillstånd efter ev. testtändningar
+            # Restore hardware to the current state after any test lighting
             self.apply_full_state()
 
     def apply_profile(self, name: str):
@@ -1422,7 +1422,7 @@ class MainWindow(QMainWindow):
         self.state["active_profile"] = name
         self._persist()
         self._sync_ui()
-        self._run(lambda: backend.apply_all(self.state), "Använde profil '%s'" % backend.PROFILE_LABELS.get(name, name))
+        self._run(lambda: backend.apply_all(self.state), "Applied profile '%s'" % backend.PROFILE_LABELS.get(name, name))
 
     def apply_selected_preset_to_keys(self):
         data = self.preset_combo.currentData()
@@ -1432,7 +1432,7 @@ class MainWindow(QMainWindow):
         if kind == "vendor":
             self.apply_vendor_preset(name)
             return
-        # msi-lightbar-profil på alla tangenter (rör inte logotyp/ljusramp om användaren inte vill)
+        # msi-lightbar profile on all keys (does not touch logo/light bar unless the user wants that)
         keys, _bar_hex = backend.profile_keys(name)
         self.state["keys"] = keys
         self.state["key_brightness"] = backend.default_key_brightness()
@@ -1442,7 +1442,7 @@ class MainWindow(QMainWindow):
         updates = {int(c): hx for c, hx in keys.items()}
         self._run(
             lambda: backend.apply_keys(updates, self.state["brightness"], key_brightness=self.state["key_brightness"]),
-            "Använde '%s' på alla tangenter" % backend.PROFILE_LABELS.get(name, name),
+            "Applied '%s' to all keys" % backend.PROFILE_LABELS.get(name, name),
         )
 
     def apply_vendor_preset(self, name: str):
@@ -1451,7 +1451,7 @@ class MainWindow(QMainWindow):
         self._sync_ui()
         self._run(
             lambda: backend.apply_vendor_preset(name),
-            "Använde",
+            "Applied",
         )
 
     # ------------------------------------------------------- global & favs
@@ -1474,7 +1474,7 @@ class MainWindow(QMainWindow):
         self._bright_debounce.stop()
         self._key_debounce.stop()
         self._pending_keys.clear()
-        self._run(lambda: backend.apply_all(self.state), "Skickade")
+        self._run(lambda: backend.apply_all(self.state), "Sent")
 
     def all_off(self):
         self._bright_debounce.stop()
@@ -1487,10 +1487,10 @@ class MainWindow(QMainWindow):
         self.state["active_profile"] = None
         self._persist()
         self._sync_ui()
-        self._run(lambda: backend.apply_all(self.state), "Stängde av allt")
+        self._run(lambda: backend.apply_all(self.state), "Turned everything off")
 
     def save_favorite(self):
-        name, ok = QInputDialog.getText(self, "Spara favorit", "Namn på favoriten:")
+        name, ok = QInputDialog.getText(self, "Save favorite", "Favorite name:")
         name = name.strip()
         if not ok or not name:
             return
@@ -1500,15 +1500,15 @@ class MainWindow(QMainWindow):
         try:
             backend.save_favorites(self.favorites)
         except OSError as e:
-            self.set_status("Kunde inte spara favoriten: %s" % e, error=True)
+            self.set_status("Could not save the favorite: %s" % e, error=True)
             return
         self._refresh_favorites()
-        self.set_status("Sparade favoriten '%s'." % name)
+        self.set_status("Saved favorite '%s'." % name)
 
     def _selected_fav(self) -> Optional[Dict]:
         row = self.fav_list.currentRow()
         if row < 0 or row >= len(self.favorites):
-            self.set_status("Välj en favorit i listan först.", error=True)
+            self.set_status("Select a favorite in the list first.", error=True)
             return None
         return self.favorites[row]
 
@@ -1522,7 +1522,7 @@ class MainWindow(QMainWindow):
         self.bright_slider.blockSignals(False)
         self._persist()
         self._sync_ui()
-        self._run(lambda: backend.apply_all(self.state), "Laddade favorit '%s'" % fav.get("name"))
+        self._run(lambda: backend.apply_all(self.state), "Loaded favorite '%s'" % fav.get("name"))
 
     def delete_favorite(self):
         fav = self._selected_fav()
@@ -1531,7 +1531,7 @@ class MainWindow(QMainWindow):
         self.favorites.remove(fav)
         backend.save_favorites(self.favorites)
         self._refresh_favorites()
-        self.set_status("Tog bort favoriten '%s'." % fav.get("name"))
+        self.set_status("Deleted favorite '%s'." % fav.get("name"))
 
     def closeEvent(self, ev):
         self._persist()
@@ -1542,21 +1542,21 @@ def main(argv=None) -> int:
     argv = list(sys.argv if argv is None else argv)
     if "--help" in argv or "-h" in argv:
         print(
-            "MSI RGB-styrning v2.3 - GUI för per-tangent RGB, logotyp och ljusramp på MSI-laptops.\n"
-            "Användning: MSI-RGB-Control.AppImage [--help] [--version] [--self-test] [--dry-run]\n"
-            "  --self-test   kontrollera att gränssnitt och backend kan laddas, avsluta sedan\n"
-            "  --dry-run     visa vad som skulle skickas utan att röra hårdvaran"
+            "MSI RGB Control v2.4 - GUI for per-key RGB, logo, and light bar on MSI laptops.\n"
+            "Usage: MSI-RGB-Control.AppImage [--help] [--version] [--self-test] [--dry-run]\n"
+            "  --self-test   check that the interface and backend can load, then exit\n"
+            "  --dry-run     show what would be sent without touching the hardware"
         )
         return 0
     if "--version" in argv:
-        print("MSI RGB-styrning 2.3")
+        print("MSI RGB Control 2.4")
         return 0
 
     if "--dry-run" in argv:
         os.environ["MSI_LIGHTBAR_DRYRUN"] = "1"
 
     app = QApplication([a for a in argv if a not in ("--self-test", "--dry-run")])
-    app.setApplicationName("MSI RGB-styrning")
+    app.setApplicationName("MSI RGB Control")
     app.setDesktopFileName("msi-rgb-control")
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
@@ -1572,15 +1572,15 @@ def main(argv=None) -> int:
         r_vp = backend.apply_vendor_preset("aqua", dry_run=True)
         r_all = backend.apply_all(win.state, dry_run=True)
         print(
-            "self-test ok: Qt=%s, enhet=%s, skrivbara=%s, tangenter=%d"
+            "self-test ok: Qt=%s, device=%s, writable=%s, keys=%d"
             % (app.platformName(), st["usb_id"], st["writable"], len(backend.PHYSICAL_CODES))
         )
-        print("  dry-run per-tangent:", r_keys)
-        print("  dry-run logotyp:", r_logo)
-        print("  dry-run ljusramp:", r_bar)
-        print("  dry-run ⏻/logotyp/ljusramp:", r_pow)
-        print("  dry-run msi-perkeyrgb förval:", r_vp)
-        print("  dry-run allt:", r_all)
+        print("  dry-run per-key:", r_keys)
+        print("  dry-run logo:", r_logo)
+        print("  dry-run light bar:", r_bar)
+        print("  dry-run ⏻/logo/light bar:", r_pow)
+        print("  dry-run msi-perkeyrgb preset:", r_vp)
+        print("  dry-run all:", r_all)
         return 0
 
     win.show()
