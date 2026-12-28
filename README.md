@@ -1,12 +1,12 @@
 # MSI RGB Control
 
-Graphical Linux tool for controlling RGB lighting on MSI laptops that use the SteelSeries KLC controller (`1038:1122`). The application window title is **MSI RGB Control v2.6**, the top bar shows a **v2.6** badge, and this repository ships version **2.6**. The GUI is in English. It is built with PySide6 / Qt 6 and runs on both Wayland and X11.
+Graphical Linux tool for controlling RGB lighting on MSI laptops that use the SteelSeries KLC controller (`1038:1122`). The application window title is **MSI RGB Control v2.7**, the top bar shows a **v2.7** badge, and this repository ships version **2.7**. The GUI is in English. It is built with PySide6 / Qt 6 and runs on both Wayland and X11.
 
 You can colour each key individually, set brightness per key, control the lid logo and the front light bar, save favourites, and apply built-in profiles — without `sudo` once the udev rule is in place.
 
 ![Per-key tab](docs/screenshots/per-key.png)
 
-*Tab 1, **Per Key**: interactive MSI Stealth A18 AI+ keyboard map, paint mode, group selection, and per-key brightness.*
+*Tab 1, **Per Key**: interactive MSI Stealth keyboard map, paint mode, group selection, per-key brightness, and a live per-key readout.*
 
 ![Logo, light bar, and profiles tab](docs/screenshots/logo-lightbar-profiles.png)
 
@@ -31,7 +31,7 @@ This project is unofficial and is not affiliated with MSI or SteelSeries.
 ## Features
 
 - **Per-key RGB and per-key brightness (0–100 %).** Every physical key has its own colour and its own brightness. Global brightness then scales the whole layout on top of that.
-- **Exact MSI Stealth A18 AI+ layout.** The map follows the US layout, including the function row, numeric keypad, arrow keys, Copilot key, and power button. `⏻` is linked directly to the logo/light bar: until the power button has its own mapped LED codes, it follows the chassis lighting.
+- **Exact MSI Stealth layout.** The map follows the US layout, including the function row, numeric keypad, arrow keys, Copilot key, and power button. `⏻` is linked directly to the logo/light bar: until the power button has its own mapped LED codes, it follows the chassis lighting.
 - **Paint mode.** Turn on paint mode and click or drag to paint with the selected colour and brightness. With paint mode off, select keys (click, Ctrl+click, or drag) and use **Color selected**, **Turn selected off**, or **Color all**.
 - **Quick-select groups.** The buttons **All**, **WASD**, **Arrows**, **F-row**, **Number row**, **Letters**, **Modifiers**, **Numpad**, and **Clear**.
 - **Favorites.** Save the complete state — per-key colours, per-key brightness, logo, light bar, power button, and global brightness — to `~/.config/msi-rgb-control/favorites.json`.
@@ -39,17 +39,18 @@ This project is unofficial and is not affiliated with MSI or SteelSeries.
 - **All 19 built-in presets.**
   - 11 `msi-lightbar` profiles: Night, Amber, Glow (with light bar), Red, Christmas, Matrix, Ocean, Lava, Synthwave, Grape, and Rainbow. They fill every key in the shared state.
   - 8 `msi-perkeyrgb` SteelSeries hardware presets: Default, Aqua, Chakra, Disco, Drain, Freeway, Rainbow split, and Roulette. They send the keyboard’s built-in modes straight to the controller.
-- **Live animated keyboard preview for hardware presets.** When a SteelSeries preset is active, Tab 1 shows a smooth live preview of that animation on the keyboard map. The firmware keeps running the effect on the laptop; the preview does not send extra HID traffic and does not overwrite saved per-key colours. The 11 `msi-lightbar` profiles, including Rainbow, stay static on both the hardware and the preview.
-- **Wayland and X11 support.** Qt 6 / PySide6 with the Fusion style. The window opens large enough for the content (at least about 1120×860) and scrolls if the screen is smaller.
+- **Live animated keyboard preview for hardware presets.** When a SteelSeries preset is active, Tab 1 shows a smooth live preview of that animation on the keyboard map. The preview is decoded from the real HID preset packets, so each key follows its own effect slot, colour stops, wave timing, and static/off assignment. Hover or select a key to read what it is set to do; the same text is on the key tooltip. The firmware keeps running the effect on the laptop; the preview does not send extra HID traffic and does not overwrite saved per-key colours. The 11 `msi-lightbar` profiles, including Rainbow, stay static on both the hardware and the preview.
+- **Per-key inspector.** Under the keyboard map, a compact readout updates as you hover or select a key. In static mode it shows the key’s colour, per-key brightness, and global brightness. `⏻` reports whether it is linked to the logo / light bar or mapped to its own KLC codes.
+- **Wayland and X11 support.** Qt 6 / PySide6 with the Fusion style. The window opens large enough for the content (at least about 1120×875) and scrolls if the screen is smaller.
 - **Unified state and targeted `0x0e` matrix writes.** Everything is stored under `~/.config/msi-rgb-control/` (`state.json`, `favorites.json`, `led_map.json`). Writes use packet sizes that avoid the firmware region IDs `0x0b`, `0x18`, `0x24`, and `0x2a`, so changing the logo or light bar does not overwrite the keyboard, and a key change sends only the keys that changed.
 
 ## Hardware requirements
 
 - MSI laptop with the SteelSeries KLC USB HID controller **`1038:1122`**.
-- Tested on **MSI Stealth A18 AI+ / MS-183K** running **CachyOS** with **KDE Plasma 6** on **Wayland**.
+- Tested on **MSI Stealth A18 AI+ A3HWHG** running **CachyOS** with **KDE Plasma 6** on **Wayland**.
 - Linux with `hidraw` support. Confirm the device appears in `lsusb` as `1038:1122`.
 
-Other MSI models with the same USB ID may work, but the keyboard map and LED codes are built for the Stealth A18 AI+. Run the LED mapper on the machine you actually use.
+Other MSI models with the same USB ID may work, but the keyboard map and LED codes are built for the MSI Stealth. Run the LED mapper on the machine you actually use.
 
 ## Installation guide
 
@@ -163,7 +164,7 @@ python3 -m venv .venv
 .venv/bin/python main.py
 ```
 
-`python3 main.py --dry-run` starts the GUI without writing to the hardware. `python3 main.py --self-test` dry-runs key, logo, light-bar, and preset writes, and checks the live hardware-preset preview. `python3 main.py --version` prints `MSI RGB Control 2.6`.
+`python3 main.py --dry-run` starts the GUI without writing to the hardware. `python3 main.py --self-test` dry-runs key, logo, light-bar, and preset writes, and checks the live hardware-preset preview and per-key readout. `python3 main.py --version` prints `MSI RGB Control 2.7`.
 
 ## Credits & licenses
 

@@ -1,13 +1,18 @@
-"""Live keyboard-preview colours for SteelSeries hardware presets.
+"""Live keyboard-preview colours decoded from SteelSeries hardware presets.
 
-The keyboard firmware runs these animations itself. This module only paints a
-matching preview on the GUI map from each key's normalised (x, y) position.
-It never talks to HID and never writes saved per-key state.
+The keyboard firmware runs these animations itself. This module reads the
+actual HID preset packets in ``vendor/msi_perkeyrgb/protocol_data/``, binds
+each key to the effect slot those packets assign, and paints a matching
+preview. It never talks to HID and never writes saved per-key state.
 """
 from __future__ import annotations
 
+import json
 import math
-from typing import Dict, Tuple
+import os
+import sys
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
 
 import keyboard_layout
 
@@ -35,177 +40,374 @@ PREVIEW_LABELS = {
     "roulette": "Roulette",
 }
 
+# Controller tick length used by the KLC effect engine (10 ms).
+TIME_UNIT = 0.01
+WAVE_X_MAX = 0x105C
+WAVE_Y_MAX = 0x040D
+MODE_EFFECT = 0
+MODE_STATIC = 1
+MODE_EFFECT_REFRESH = 2
+MODE_REACTIVE = 8
+
 
 def preview_status_text(preset_name: str) -> str:
     label = PREVIEW_LABELS.get(preset_name, preset_name.replace("-", " ").title())
     return "Active hardware preset: %s (live preview)" % label
 
 
-def _clamp(v: float) -> int:
-    return 0 if v <= 0 else 255 if v >= 255 else int(round(v))
+def preset_label(preset_name: str) -> str:
+    return PREVIEW_LABELS.get(preset_name, preset_name.replace("-", " ").title())
 
 
-def _hsv(h: float, s: float, v: float) -> RGB:
-    h = h % 1.0
-    s = 0.0 if s < 0 else 1.0 if s > 1 else s
-    v = 0.0 if v < 0 else 1.0 if v > 1 else v
-    i = int(h * 6.0)
-    f = h * 6.0 - i
-    p = v * (1.0 - s)
-    q = v * (1.0 - f * s)
-    t = v * (1.0 - (1.0 - f) * s)
-    i %= 6
-    if i == 0:
-        r, g, b = v, t, p
-    elif i == 1:
-        r, g, b = q, v, p
-    elif i == 2:
-        r, g, b = p, v, t
-    elif i == 3:
-        r, g, b = p, q, v
-    elif i == 4:
-        r, g, b = t, p, v
+def _clamp_byte(v: float) -> int:
+    if v <= 0:
+        return 0
+    if v >= 255:
+        return 255
+    return int(round(v))
+
+
+def _s8(v: int) -> int:
+    return v - 256 if v >= 128 else v
+
+
+def _u16(buf: bytes, i: int) -> int:
+    return buf[i] | (buf[i + 1] << 8)
+
+
+def _vendor_dir() -> str:
+    if getattr(sys, "frozen", False):
+        base = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
     else:
-        r, g, b = v, p, q
-    return _clamp(r * 255), _clamp(g * 255), _clamp(b * 255)
+        base = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(base, "vendor")
 
 
-def _mix(a: RGB, b: RGB, t: float) -> RGB:
-    t = 0.0 if t < 0 else 1.0 if t > 1 else t
-    return (
-        _clamp(a[0] + (b[0] - a[0]) * t),
-        _clamp(a[1] + (b[1] - a[1]) * t),
-        _clamp(a[2] + (b[2] - a[2]) * t),
+def _load_raw_presets() -> Dict[str, List[str]]:
+    vendor = _vendor_dir()
+    if vendor not in sys.path:
+        sys.path.append(vendor)
+    from msi_lightbar.device import MODEL  # noqa: WPS433
+    from msi_perkeyrgb.msi_keyboard import MSI_Keyboard  # noqa: WPS433
+
+    return MSI_Keyboard.get_model_presets(MODEL)
+
+
+@dataclass
+class Transition:
+    slope: RGB
+    duration: int
+
+
+@dataclass
+class Effect:
+    slot: int
+    start: RGB
+    transitions: List[Transition] = field(default_factory=list)
+    origin_x: int = 0
+    origin_y: int = 0
+    along_x: bool = False
+    along_y: bool = False
+    wavelength: int = 0
+    inward: bool = False
+    total: int = 0
+    empty: bool = False
+
+    @property
+    def has_wave(self) -> bool:
+        return bool(self.along_x or self.along_y)
+
+    @property
+    def animated(self) -> bool:
+        return (not self.empty) and any(any(tr.slope) for tr in self.transitions)
+
+
+@dataclass
+class KeyBinding:
+    code: int
+    mode: int
+    effect: int
+    base: RGB
+    reactive: RGB
+    reactive_ms: int
+
+
+@dataclass
+class PresetScene:
+    name: str
+    effects: Dict[int, Effect]
+    keys: Dict[int, KeyBinding]
+
+
+_SCENES: Dict[str, PresetScene] = {}
+_KEY_POS: Optional[Dict[int, Tuple[float, float]]] = None
+
+
+def _key_positions() -> Dict[int, Tuple[float, float]]:
+    global _KEY_POS
+    if _KEY_POS is None:
+        pos: Dict[int, Tuple[float, float]] = {}
+        for spec in keyboard_layout.KEYS:
+            x = (float(spec["x"]) + float(spec["w"]) * 0.5) / keyboard_layout.TOTAL_W
+            y = (float(spec["y"]) + float(spec["h"]) * 0.5) / keyboard_layout.TOTAL_H
+            for code in spec["codes"]:
+                pos[int(code)] = (x, y)
+        _KEY_POS = pos
+    return _KEY_POS
+
+
+def _parse_effect(packet: bytes) -> Effect:
+    slot = packet[2]
+    count = packet[0x96]
+    total = _u16(packet, 0x98)
+    start = tuple(_clamp_byte((_u16(packet, 0x84 + c * 2) >> 4)) for c in range(3))
+    transitions: List[Transition] = []
+    n = count if 1 <= count <= 16 else 0
+    for i in range(n):
+        off = 2 + i * 8
+        slope = (_s8(packet[off + 2]), _s8(packet[off + 3]), _s8(packet[off + 4]))
+        duration = _u16(packet, off + 6)
+        transitions.append(Transition(slope=slope, duration=duration))
+    empty = count == 0 or total == 0 or not transitions
+    if empty:
+        return Effect(slot=slot, start=(0, 0, 0), empty=True)
+    summed = sum(tr.duration for tr in transitions)
+    return Effect(
+        slot=slot,
+        start=start,  # type: ignore[arg-type]
+        transitions=transitions,
+        origin_x=_u16(packet, 0x8C),
+        origin_y=_u16(packet, 0x8E),
+        along_x=_u16(packet, 0x90) != 0,
+        along_y=_u16(packet, 0x92) != 0,
+        wavelength=_u16(packet, 0x94),
+        inward=packet[0x9A] != 0,
+        total=total or summed,
+        empty=False,
     )
 
 
-def _wave(phase: float) -> float:
-    return 0.5 + 0.5 * math.sin(phase * math.tau)
+def _parse_key_packet(packet: bytes) -> Dict[int, KeyBinding]:
+    out: Dict[int, KeyBinding] = {}
+    for i in range(42):
+        frag = packet[4 + i * 12: 16 + i * 12]
+        if frag == bytes(12):
+            continue
+        code = frag[11]
+        if code == 0:
+            continue
+        out[code] = KeyBinding(
+            code=code,
+            mode=frag[9],
+            effect=frag[8],
+            base=(frag[0], frag[1], frag[2]),
+            reactive=(frag[3], frag[4], frag[5]),
+            reactive_ms=_u16(frag, 6),
+        )
+    return out
+
+
+def decode_preset(preset_name: str) -> PresetScene:
+    cached = _SCENES.get(preset_name)
+    if cached is not None:
+        return cached
+    raw = _load_raw_presets()
+    if preset_name not in raw:
+        raise KeyError("Unknown hardware preset: %s" % preset_name)
+    effects: Dict[int, Effect] = {}
+    keys: Dict[int, KeyBinding] = {}
+    for hex_pkt in raw[preset_name]:
+        packet = bytes.fromhex(hex_pkt)
+        if not packet:
+            continue
+        op = packet[0]
+        if op == 0x0B:
+            effect = _parse_effect(packet)
+            effects[effect.slot] = effect
+        elif op == 0x0E:
+            keys.update(_parse_key_packet(packet))
+    scene = PresetScene(name=preset_name, effects=effects, keys=keys)
+    _SCENES[preset_name] = scene
+    return scene
+
+
+def decode_all_presets() -> Dict[str, PresetScene]:
+    return {name: decode_preset(name) for name in ANIMATED_PRESETS}
+
+
+def _wave_unit(value: int, vmax: int) -> float:
+    # Origins just off the left/top edge are stored as unsigned wrap-around.
+    if value > 0x8000:
+        value -= 0x10000
+    return float(value) / float(vmax)
+
+
+def _wave_delay_ticks(effect: Effect, code: int) -> float:
+    if effect.empty or not effect.has_wave:
+        return 0.0
+    pos = _key_positions().get(code)
+    if pos is None:
+        return 0.0
+    kx, ky = pos
+    dx = (kx - _wave_unit(effect.origin_x, WAVE_X_MAX)) if effect.along_x else 0.0
+    dy = (ky - _wave_unit(effect.origin_y, WAVE_Y_MAX)) if effect.along_y else 0.0
+    dist = math.hypot(dx, dy)
+    wavelength = max(1, effect.wavelength)
+    # Measured KLC wave spread: delay across the canvas is about 18000/wavelength ticks.
+    phase = dist * (18000.0 / float(wavelength))
+    return -phase if effect.inward else phase
+
+
+def _effect_color(effect: Effect, ticks: float) -> RGB:
+    if effect.empty or effect.total <= 0:
+        return (0, 0, 0)
+    u = ticks % float(effect.total)
+    if u < 0:
+        u += float(effect.total)
+    value = [c << 4 for c in effect.start]
+    elapsed = 0.0
+    for tr in effect.transitions:
+        dur = float(max(tr.duration, 0))
+        if u < elapsed + dur or tr is effect.transitions[-1]:
+            dt = max(0.0, min(dur, u - elapsed))
+            rgb = []
+            for i in range(3):
+                channel = value[i] + tr.slope[i] * dt
+                rgb.append(_clamp_byte(channel / 16.0))
+            return (rgb[0], rgb[1], rgb[2])
+        for i in range(3):
+            value[i] += tr.slope[i] * tr.duration
+            if value[i] < 0:
+                value[i] = 0
+            elif value[i] > 4080:
+                value[i] = 4080
+        elapsed += dur
+    return tuple(_clamp_byte(v / 16.0) for v in value)  # type: ignore[return-value]
+
+
+def _binding_for_codes(scene: PresetScene, codes: List[int]) -> Optional[KeyBinding]:
+    for code in codes:
+        binding = scene.keys.get(int(code))
+        if binding is not None:
+            return binding
+    return None
+
+
+def color_for_binding(scene: PresetScene, binding: KeyBinding, t: float) -> RGB:
+    mode = binding.mode
+    if mode == MODE_STATIC:
+        return binding.base
+    if mode >= MODE_REACTIVE:
+        # Resting colour; the press highlight is firmware-internal until the key is hit.
+        return binding.base
+    if mode in (MODE_EFFECT, MODE_EFFECT_REFRESH) or mode == 0:
+        effect = scene.effects.get(binding.effect)
+        if effect is None or effect.empty:
+            return (0, 0, 0)
+        ticks = (t / TIME_UNIT) - _wave_delay_ticks(effect, binding.code)
+        return _effect_color(effect, ticks)
+    return binding.base
+
+
+def color_for_key(preset: str, t: float, codes: List[int]) -> Optional[RGB]:
+    scene = decode_preset(preset)
+    binding = _binding_for_codes(scene, codes)
+    if binding is None:
+        return None
+    return color_for_binding(scene, binding, t)
+
+
+def frame_for_preset(preset: str, t: float) -> Dict[int, RGB]:
+    """Map every rebound RGB-capable key code to a preview colour."""
+    scene = decode_preset(preset)
+    out: Dict[int, RGB] = {}
+    for spec in keyboard_layout.KEYS:
+        codes = [int(c) for c in spec.get("codes") or [] if int(c) >= 0]
+        if not codes:
+            continue
+        binding = _binding_for_codes(scene, codes)
+        if binding is None:
+            continue
+        rgb = color_for_binding(scene, binding, t)
+        for code in codes:
+            out[code] = rgb
+    return out
+
+
+def _stops_text(effect: Effect) -> str:
+    colors = [effect.start]
+    value = [c << 4 for c in effect.start]
+    for tr in effect.transitions:
+        for i in range(3):
+            value[i] += tr.slope[i] * tr.duration
+            value[i] = 0 if value[i] < 0 else 4080 if value[i] > 4080 else value[i]
+        colors.append(tuple(_clamp_byte(v / 16.0) for v in value))  # type: ignore[arg-type]
+    uniq: List[str] = []
+    for col in colors:
+        hx = "#%02x%02x%02x" % col
+        if not uniq or uniq[-1] != hx:
+            uniq.append(hx)
+    if len(uniq) > 6:
+        uniq = uniq[:5] + ["…"]
+    return " → ".join(uniq)
+
+
+def describe_effect(effect: Optional[Effect]) -> str:
+    if effect is None:
+        return "unbound effect slot (off)"
+    if effect.empty:
+        return "firmware slot %d cleared (off)" % effect.slot
+    loop_s = effect.total * TIME_UNIT
+    stops = _stops_text(effect)
+    if not effect.animated:
+        return "steady #%02x%02x%02x on slot %d" % (effect.start + (effect.slot,))
+    if effect.has_wave:
+        axes = []
+        if effect.along_x:
+            axes.append("X")
+        if effect.along_y:
+            axes.append("Y")
+        direction = "inward" if effect.inward else "outward"
+        return (
+            "wave color-shift slot %d (%s, %s, wavelength %d, loop %.2fs) stops %s"
+            % (effect.slot, "/".join(axes), direction, effect.wavelength, loop_s, stops)
+        )
+    return "color-shift slot %d (loop %.2fs) stops %s" % (effect.slot, loop_s, stops)
+
+
+def describe_binding(scene: PresetScene, binding: KeyBinding, live: RGB) -> str:
+    live_hex = "#%02x%02x%02x" % live
+    mode = binding.mode
+    if mode == MODE_STATIC:
+        if binding.base == (0, 0, 0):
+            return "Static Off (live color %s)" % live_hex
+        return "Static #%02x%02x%02x (live color %s)" % (binding.base + (live_hex,))
+    if mode >= MODE_REACTIVE:
+        return (
+            "Reactive on keypress: rest #%02x%02x%02x → press #%02x%02x%02x for %d ms "
+            "(firmware-internal reactive effect; live color %s)"
+            % (binding.base + binding.reactive + (binding.reactive_ms, live_hex))
+        )
+    effect = scene.effects.get(binding.effect)
+    kind = describe_effect(effect)
+    refresh = " with refresh" if mode == MODE_EFFECT_REFRESH else ""
+    return "Effect%s: %s (live color %s)" % (refresh, kind, live_hex)
+
+
+def describe_preset_key(preset: str, codes: List[int], t: float, live: Optional[RGB] = None) -> str:
+    scene = decode_preset(preset)
+    binding = _binding_for_codes(scene, [int(c) for c in codes if int(c) >= 0])
+    label = preset_label(preset)
+    if binding is None:
+        return (
+            'Hardware preset "%s": this key is not rebound by the captured HID packets '
+            "(firmware keeps its previous lighting)" % label
+        )
+    rgb = live if live is not None else color_for_binding(scene, binding, t)
+    return 'Hardware preset "%s": %s' % (label, describe_binding(scene, binding, rgb))
 
 
 def key_center(spec: Dict) -> Tuple[float, float]:
     x = (float(spec["x"]) + float(spec["w"]) * 0.5) / keyboard_layout.TOTAL_W
     y = (float(spec["y"]) + float(spec["h"]) * 0.5) / keyboard_layout.TOTAL_H
     return x, y
-
-
-def _hash01(x: float, y: float, salt: float) -> float:
-    n = math.sin(x * 127.1 + y * 311.7 + salt * 74.7) * 43758.5453
-    return n - math.floor(n)
-
-
-def color_for_preset(preset: str, t: float, x: float, y: float) -> RGB:
-    """Return an RGB preview colour for one key at time ``t`` (seconds)."""
-    if preset == "rainbow-split":
-        # Mirrored rainbow radiating from the centre, left and right together.
-        dist = abs(x - 0.5) * 2.0
-        hue = (dist * 0.92 + t * 0.38) % 1.0
-        val = 0.72 + 0.28 * _wave(dist * 1.4 - t * 0.55)
-        return _hsv(hue, 0.95, val)
-
-    if preset == "default":
-        # Smooth horizontal rainbow sweeping left to right.
-        hue = (x * 1.05 + y * 0.08 - t * 0.32) % 1.0
-        return _hsv(hue, 0.92, 0.96)
-
-    if preset == "aqua":
-        # Flowing cyan / turquoise / deep-blue ocean wave.
-        phase = x * 1.55 + y * 0.42 - t * 0.62
-        w = _wave(phase)
-        w2 = _wave(phase * 0.55 + 0.33)
-        deep = (0, 38, 92)
-        teal = (0, 168, 176)
-        cyan = (64, 245, 236)
-        foam = (170, 255, 250)
-        col = _mix(deep, teal, w)
-        col = _mix(col, cyan, w2 * 0.85)
-        if w > 0.82:
-            col = _mix(col, foam, (w - 0.82) / 0.18)
-        return col
-
-    if preset == "chakra":
-        # Warm-to-violet spectrum sweeping diagonally, with a soft pulse.
-        travel = (x * 0.62 + y * 0.38 + t * 0.24) % 1.0
-        hue = 0.02 + 0.78 * travel  # red/orange through violet
-        pulse = 0.62 + 0.38 * _wave(t * 0.7 + x * 0.4)
-        return _hsv(hue, 0.88, pulse)
-
-    if preset == "disco":
-        # Per-key twinkle: each key holds a colour, then sparkles to another.
-        seed = _hash01(x, y, 1.7)
-        beat = t * 3.4 + seed * 8.0
-        step = math.floor(beat)
-        frac = beat - step
-        h1 = _hash01(x, y, step)
-        h2 = _hash01(x, y, step + 1.0)
-        sparkle = 0.35 + 0.65 * (frac ** 0.45)
-        if frac > 0.78:
-            sparkle *= 1.0 - (frac - 0.78) / 0.22 * 0.55
-        hue = h1 + (h2 - h1) * min(1.0, frac * 1.6)
-        sat = 0.75 + 0.25 * _hash01(x, y, step + 3.1)
-        return _hsv(hue, sat, sparkle)
-
-    if preset == "drain":
-        # Colour cascade draining downward, then filling back in.
-        cycle = (t * 0.42) % 1.0
-        front = cycle * 1.25
-        hue = (0.02 + y * 0.55 + x * 0.12 + t * 0.08) % 1.0
-        if y < front - 0.18:
-            # Already drained: dim residual
-            return _hsv(hue, 0.55, 0.12)
-        if y < front:
-            fade = (front - y) / 0.18
-            return _hsv(hue, 0.9, 0.95 * (1.0 - fade) + 0.12 * fade)
-        # Still lit above/ahead of the drain front, with a bright lip
-        lip = max(0.0, 1.0 - abs(y - front) * 6.0)
-        return _hsv(hue, 0.92, 0.78 + 0.22 * lip)
-
-    if preset == "freeway":
-        # Fast horizontal traffic-light bands cruising across each row.
-        row = int(y * 6.0)
-        palette = (
-            (255, 48, 32),
-            (255, 176, 0),
-            (48, 220, 64),
-            (0, 210, 255),
-            (255, 48, 32),
-            (255, 210, 40),
-        )
-        base = palette[row % len(palette)]
-        speed = 1.35 + (row % 3) * 0.28
-        pos = (x - t * speed) % 1.0
-        band = 0.18
-        if pos < band:
-            glow = 1.0 - pos / band
-            return _mix((18, 18, 22), base, 0.35 + 0.65 * glow)
-        trail = max(0.0, 1.0 - (pos - band) / 0.55)
-        return _mix((12, 12, 16), base, 0.18 + 0.42 * trail)
-
-    if preset == "roulette":
-        # Rotating radial sweep around the keyboard centre.
-        dx = x - 0.5
-        dy = (y - 0.5) * 1.35
-        ang = math.atan2(dy, dx) / math.tau
-        radius = math.sqrt(dx * dx + dy * dy)
-        hue = (ang + t * 0.42) % 1.0
-        sweep = _wave(ang + t * 0.42)
-        val = 0.28 + 0.72 * (sweep ** 1.4)
-        val *= 0.75 + 0.25 * min(1.0, radius * 2.2)
-        return _hsv(hue, 0.9, val)
-
-    # Unknown animated preset: still show a distinct moving wave.
-    hue = (x + t * 0.3) % 1.0
-    return _hsv(hue, 0.85, 0.9)
-
-
-def frame_for_preset(preset: str, t: float) -> Dict[int, RGB]:
-    """Map every RGB-capable key code to a preview colour."""
-    out: Dict[int, RGB] = {}
-    for spec in keyboard_layout.KEYS:
-        if not spec.get("codes"):
-            continue
-        x, y = key_center(spec)
-        rgb = color_for_preset(preset, t, x, y)
-        for code in spec["codes"]:
-            out[int(code)] = rgb
-    return out

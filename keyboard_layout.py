@@ -1,4 +1,4 @@
-"""MSI Stealth A18 AI+ keyboard layout (US, based on a photo of the machine) with SteelSeries KLC codes.
+"""Keyboard layout (US) with SteelSeries KLC codes.
 
 Each key: dict(label, codes, x, y, w, h, groups)
   * x, y, w, h in key units (1.0 = one regular key, including spacing)

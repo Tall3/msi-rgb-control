@@ -1,4 +1,4 @@
-"""MSI RGB Control v2.6 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
+"""MSI RGB Control v2.7 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
 from __future__ import annotations
 
 import os
@@ -119,12 +119,23 @@ class KeyTile(QLabel):
         self.selected = False
         self.setAlignment(Qt.AlignCenter)
         self.setWordWrap(False)
+        self.setMouseTracking(True)
         if self.rgb_capable:
             self.setCursor(Qt.PointingHandCursor)
-        else:
-            self.setToolTip("Power button")
         self.is_power = bool(spec.get("power"))
         self.refresh_style(100)
+
+    def enterEvent(self, ev):
+        super().enterEvent(ev)
+        parent = self.parent()
+        if isinstance(parent, KeyboardWidget):
+            parent.set_hover_tile(self)
+
+    def leaveEvent(self, ev):
+        super().leaveEvent(ev)
+        parent = self.parent()
+        if isinstance(parent, KeyboardWidget):
+            parent.clear_hover_tile(self)
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -162,7 +173,6 @@ class KeyTile(QLabel):
             bg = "#%02x%02x%02x" % (rr, gg, bb)
             fg = _contrast_text(rr, gg, bb)
         border = "2px solid #ffffff" if self.selected else "1px solid #353b4a"
-        plain = self.label_text.replace("\n", " ")
         font_sz = 11
         avail = max(8, self.contentsRect().width() - 4)
         fm = self.fontMetrics()
@@ -178,24 +188,14 @@ class KeyTile(QLabel):
             "QLabel { background: %s; color: %s; border: %s; border-radius: 6px; "
             "font-size: %dpx; font-weight: 700; }" % (bg, fg, border, font_sz)
         )
-        if getattr(self, "is_power", False):
-            if getattr(self, "power_mapped", False):
-                self.setToolTip("Power button (⏻) – #%s, brightness %d %%" % (self.hex_color, self.key_brightness))
-            elif getattr(self, "chassis_separated", False):
-                self.setToolTip("Light bar / ⏻ – #%s, brightness %d %% (controls the light bar directly)" % (self.hex_color, self.key_brightness))
-            else:
-                self.setToolTip("Logo / light bar (⏻) – #%s, brightness %d %% (controls the logo and light bar directly)" % (self.hex_color, self.key_brightness))
-        else:
-            self.setToolTip("%s – #%s, brightness %d %% (code %s)" % (
-                plain or "Space", self.hex_color, self.key_brightness,
-                ", ".join("0x%02x" % c for c in self.codes)))
 
 
 class KeyboardWidget(QWidget):
-    """MSI Stealth A18 AI+ keyboard with click, Ctrl-click, and drag. Tall keys (+, Enter) span two rows."""
+    """Keyboard map with click, Ctrl-click, drag, and hover. Tall keys (+, Enter) span two rows."""
 
     selectionChanged = Signal(set)
     keysPainted = Signal(list)
+    keyHovered = Signal(object)
 
     PAD = 4
     GAPX = 4
@@ -211,7 +211,9 @@ class KeyboardWidget(QWidget):
         self.brightness = 100
         self._dragging = False
         self._drag_painted: Set[int] = set()
-        self.setMinimumHeight(300)
+        self._hover_tile: Optional[KeyTile] = None
+        self.setMouseTracking(True)
+        self.setMinimumHeight(280)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
         for spec in keyboard_layout.KEYS:
@@ -221,7 +223,7 @@ class KeyboardWidget(QWidget):
                 self.code_to_tile[c] = tile
 
     def sizeHint(self):
-        return QSize(1000, 330)
+        return QSize(1000, 300)
 
     def _unit(self) -> Tuple[float, float]:
         w = (self.width() - 2 * self.PAD) / keyboard_layout.TOTAL_W
@@ -278,6 +280,10 @@ class KeyboardWidget(QWidget):
                 if c in colors:
                     rgb = colors[c]
                     break
+            if getattr(tile, "is_power", False):
+                tile.preview_rgb = None
+                tile.refresh_style(brightness)
+                continue
             tile.preview_rgb = rgb
             tile.refresh_style(brightness)
 
@@ -351,10 +357,32 @@ class KeyboardWidget(QWidget):
         else:
             self.set_selection(set(tile.codes))
 
+    def set_hover_tile(self, tile: Optional[KeyTile]):
+        if tile is self._hover_tile:
+            return
+        self._hover_tile = tile
+        self.keyHovered.emit(tile)
+
+    def clear_hover_tile(self, tile: KeyTile):
+        if self._hover_tile is tile:
+            self.set_hover_tile(None)
+
+    def hover_tile(self) -> Optional[KeyTile]:
+        return self._hover_tile
+
+    def tile_for_codes(self, codes: Set[int]) -> Optional[KeyTile]:
+        for tile in self.tiles:
+            if tile.codes and any(c in codes for c in tile.codes):
+                return tile
+        return None
+
     def mouseMoveEvent(self, ev: QMouseEvent):
+        hover = self._tile_at(ev.position().toPoint())
+        if hover is not None:
+            self.set_hover_tile(hover)
         if not self._dragging or not (ev.buttons() & Qt.LeftButton):
             return
-        tile = self._tile_at(ev.position().toPoint())
+        tile = hover
         if tile is None:
             return
         if self.paint_mode:
@@ -402,7 +430,7 @@ class LedMapperDialog(QDialog):
         lay.setSpacing(12)
 
         intro = QLabel(
-            "On the MSI Stealth A18 AI+ (SteelSeries KLC 1038:1122), the logo, light bar, and "
+            "On this SteelSeries KLC controller (1038:1122), the logo, light bar, and "
             "power button sit among %d shared LED codes in the same matrix. Quick search finds the right code(s) "
             "in about 7 clicks without touching the keyboard." % len(self.all_codes)
         )
@@ -761,7 +789,7 @@ class MainWindow(QMainWindow):
         titles.setSpacing(2)
         t = QLabel("MSI RGB Control")
         t.setObjectName("title")
-        s = QLabel("MSI Stealth A18 AI+ · SteelSeries KLC %s" % backend.USB_ID_TEXT)
+        s = QLabel("Keyboard · Controller %s" % backend.USB_ID_TEXT)
         s.setObjectName("subtitle")
         titles.addWidget(t)
         titles.addWidget(s)
@@ -852,7 +880,7 @@ class MainWindow(QMainWindow):
             need_w = max(need_w, sh.width(), mh.width())
             need_h = max(need_h, sh.height(), mh.height())
         w = max(1120, need_w + 48)
-        h = max(860, need_h + 240)
+        h = max(875, need_h + 240)
         screen = self.screen() or QGuiApplication.primaryScreen()
         if screen is not None:
             ag = screen.availableGeometry()
@@ -869,7 +897,7 @@ class MainWindow(QMainWindow):
         # Keyboard map
         c, cl = card((12, 10, 12, 12))
         top = QHBoxLayout()
-        top.addWidget(section("Interactive keyboard – MSI Stealth A18 AI+"))
+        top.addWidget(section("Interactive keyboard"))
         top.addStretch()
         self.preview_label = QLabel("")
         self.preview_label.setObjectName("hint")
@@ -882,7 +910,14 @@ class MainWindow(QMainWindow):
         self.kb_widget = KeyboardWidget()
         self.kb_widget.selectionChanged.connect(self._on_selection_changed)
         self.kb_widget.keysPainted.connect(self._on_keys_painted)
+        self.kb_widget.keyHovered.connect(self._on_key_hovered)
         cl.addWidget(self.kb_widget)
+
+        self.key_info_label = QLabel("Hover or select a key to see what it is set to do.")
+        self.key_info_label.setObjectName("hint")
+        self.key_info_label.setWordWrap(True)
+        self.key_info_label.setMinimumHeight(32)
+        cl.addWidget(self.key_info_label)
 
         # Quick-select groups
         g_row = QHBoxLayout()
@@ -1003,6 +1038,7 @@ class MainWindow(QMainWindow):
             "or turn on Paint mode to paint immediately with the selected color and brightness. Changes here do not affect the logo or light bar."
         )
         hint.setObjectName("hint")
+        hint.setWordWrap(True)
         cl.addWidget(hint)
         lay.addWidget(c)
         lay.addStretch()
@@ -1150,6 +1186,81 @@ class MainWindow(QMainWindow):
         self._refresh_favorites()
         if self.active_vendor_preset:
             self._paint_preset_preview()
+        self._refresh_key_readout()
+
+    def _tile_label(self, tile: "KeyTile") -> str:
+        if getattr(tile, "is_power", False):
+            return "⏻"
+        plain = tile.label_text.replace("\n", " ").strip()
+        return plain or "Space"
+
+    def _effective_percent(self, key_brightness: int, global_brightness: int) -> int:
+        return int(round(max(0, min(100, key_brightness)) * max(0, min(100, global_brightness)) / 100.0))
+
+    def describe_tile(self, tile: "KeyTile") -> str:
+        """Human-readable current setting for one preview key."""
+        br = int(self.state.get("brightness", 100))
+        if getattr(tile, "is_power", False):
+            m = backend.chassis_mapping()
+            if m["power_mapped"]:
+                codes = ", ".join("0x%02x" % c for c in m["power_codes"]) or "none"
+                pbr = int(self.state.get("power_brightness", 100))
+                color = self.state.get("power", tile.hex_color)
+                if color == "000000" or pbr == 0 or br == 0:
+                    return "⏻ — Mapped KLC %s · Off" % codes
+                return (
+                    "⏻ — Mapped KLC %s · #%s · Key brightness %d%% · Global %d%% (effective %d%%)"
+                    % (codes, color, pbr, br, self._effective_percent(pbr, br))
+                )
+            linked = self.state.get("lightbar", tile.hex_color)
+            if not m["separated"]:
+                linked = self.state.get("logo", linked)
+            return "⏻ — Linked to Logo / Light Bar (#%s)" % linked
+
+        codes = [c for c in tile.codes if c >= 0]
+        code_txt = "0x%02x" % codes[0] if codes else "?"
+        name = self._tile_label(tile)
+        if self.active_vendor_preset:
+            live = tile.preview_rgb
+            if live is None:
+                live = backend.effective_rgb(tile.hex_color, tile.key_brightness, br)
+            detail = preset_preview.describe_preset_key(
+                self.active_vendor_preset, codes, self._preview_time, live
+            )
+            return "%s (%s) — %s" % (name, code_txt, detail)
+
+        color = tile.hex_color
+        kbr = int(tile.key_brightness)
+        if color == "000000" or kbr == 0 or br == 0:
+            return "%s (%s) — Off" % (name, code_txt)
+        return (
+            "%s (%s) — Static #%s · Key brightness %d%% · Global %d%% (effective %d%%)"
+            % (name, code_txt, color, kbr, br, self._effective_percent(kbr, br))
+        )
+
+    def _inspected_tile(self) -> Optional["KeyTile"]:
+        hover = self.kb_widget.hover_tile()
+        if hover is not None:
+            return hover
+        if self.kb_widget.selected_codes:
+            return self.kb_widget.tile_for_codes(self.kb_widget.selected_codes)
+        return None
+
+    def _refresh_key_readout(self):
+        if not hasattr(self, "kb_widget"):
+            return
+        for tile in self.kb_widget.tiles:
+            if tile.rgb_capable:
+                tile.setToolTip(self.describe_tile(tile))
+        tile = self._inspected_tile()
+        if hasattr(self, "key_info_label"):
+            if tile is None:
+                self.key_info_label.setText("Hover or select a key to see what it is set to do.")
+            else:
+                self.key_info_label.setText(self.describe_tile(tile))
+
+    def _on_key_hovered(self, _tile):
+        self._refresh_key_readout()
 
     def _refresh_key_brush(self):
         r, g, b = backend.scale(backend.hex_to_rgb(self.active_key_color), self.state["brightness"])
@@ -1256,6 +1367,7 @@ class MainWindow(QMainWindow):
                 else:
                     self.set_status("Logo / light bar (⏻) selected – changes here control the logo and light bar directly.")
         self.key_bright_slider.setEnabled(bool(codes) or self.paint_check.isChecked())
+        self._refresh_key_readout()
 
     def select_group(self, group: str):
         self.kb_widget.set_selection(keyboard_layout.codes_for_group(group))
@@ -1306,6 +1418,7 @@ class MainWindow(QMainWindow):
             self.bar_card.refresh(self.state["lightbar"], self.state["brightness"])
         self.state["active_profile"] = None
         self._persist()
+        self._refresh_key_readout()
         if self.live_check.isChecked():
             self._key_debounce.start()
 
@@ -1380,6 +1493,7 @@ class MainWindow(QMainWindow):
         self.kb_widget.load_state(self.state["keys"], self.state["key_brightness"], self.state["brightness"],
                                   (self.state["power"], self.state["power_brightness"],
                                    pm["power_mapped"], self.state["lightbar"], pm["separated"]))
+        self._refresh_key_readout()
 
     def _set_key_bright_slider(self, v: int):
         self.key_bright_slider.blockSignals(True)
@@ -1536,6 +1650,7 @@ class MainWindow(QMainWindow):
         else:
             self.kb_widget.set_brightness(v)
         self._refresh_key_brush()
+        self._refresh_key_readout()
         self.logo_card.refresh(self.state["logo"], v)
         self.bar_card.refresh(self.state["lightbar"], v)
         self._persist()
@@ -1644,6 +1759,7 @@ class MainWindow(QMainWindow):
         colors = preset_preview.frame_for_preset(self.active_vendor_preset, self._preview_time)
         self.kb_widget.apply_preview_colors(colors, self.state["brightness"])
         self._update_preview_status()
+        self._refresh_key_readout()
 
     def _on_preview_tick(self):
         if not self.active_vendor_preset:
@@ -1680,6 +1796,7 @@ class MainWindow(QMainWindow):
             self.kb_widget.clear_preview()
             if reload_keys:
                 self._reload_keyboard()
+        self._refresh_key_readout()
 
     def _on_tab_changed(self, index: int):
         if index == 0 and self.active_vendor_preset:
@@ -1810,4 +1927,88 @@ def _self_test_live_preview(win: "MainWindow") -> None:
     win._persist()
     win._sync_ui()
     print("  live preview: 8 hardware presets animate and stop cleanly")
+    _self_test_key_readout(win)
+
+
+def _self_test_key_readout(win: "MainWindow") -> None:
+    """Headless check: decoded presets, static readout, power link, and generic branding."""
+    import pathlib
+
+    scenes = preset_preview.decode_all_presets()
+    if set(scenes) != set(preset_preview.ANIMATED_PRESETS):
+        raise SystemExit("failed to decode all 8 hardware presets")
+    for name, scene in scenes.items():
+        if not scene.keys:
+            raise SystemExit("preset %s decoded no key bindings" % name)
+        if not scene.effects:
+            raise SystemExit("preset %s decoded no effect slots" % name)
+
+    win.tabs.setCurrentIndex(0)
+    win.state["keys"]["26"] = "00d4ff"
+    win.state["key_brightness"]["26"] = 80
+    win.state["brightness"] = 100
+    win.state["lightbar"] = "ff6600"
+    win.state["logo"] = "ff6600"
+    win.state["power"] = "ff6600"
+    win._sync_ui()
+    win.kb_widget.set_selection({0x1A})
+    info = win.key_info_label.text()
+    if "W (0x1a)" not in info or "Static #00d4ff" not in info or "Key brightness 80%" not in info:
+        raise SystemExit("static key inspector mismatch: %r" % info)
+    w_tile = win.kb_widget.code_to_tile[0x1A]
+    if w_tile.toolTip() != info:
+        raise SystemExit("W tooltip does not match inspector: %r vs %r" % (w_tile.toolTip(), info))
+
+    win.state["keys"]["26"] = "000000"
+    win._sync_ui()
+    win.kb_widget.set_selection({0x1A})
+    if "Off" not in win.key_info_label.text():
+        raise SystemExit("off key inspector mismatch: %r" % win.key_info_label.text())
+
+    win.kb_widget.set_selection({keyboard_layout.POWER_ID})
+    pinfo = win.key_info_label.text()
+    if "Linked to Logo / Light Bar" not in pinfo or "#ff6600" not in pinfo:
+        raise SystemExit("power inspector mismatch: %r" % pinfo)
+
+    win.apply_vendor_preset("rainbow-split")
+    win.kb_widget.set_selection({0x1A})
+    pinfo = win.key_info_label.text()
+    if 'Hardware preset "Rainbow Split"' not in pinfo or "live color #" not in pinfo:
+        raise SystemExit("preset key inspector mismatch: %r" % pinfo)
+    win.advance_preview(0.35)
+    if win.key_info_label.text() == pinfo and "live color #" not in win.key_info_label.text():
+        raise SystemExit("preset inspector did not stay live")
+
+    win.apply_vendor_preset("drain")
+    win.kb_widget.set_selection({0x28})
+    dinfo = win.key_info_label.text()
+    if 'Hardware preset "Drain"' not in dinfo:
+        raise SystemExit("drain inspector mismatch: %r" % dinfo)
+
+    forbidden = (
+        "Stealth" + " A18",
+        "A18" + " AI+",
+        "MS-" + "183K",
+    )
+    root = pathlib.Path(__file__).resolve().parent
+    for rel in ("msi_rgb_gui.py", "keyboard_layout.py", "backend.py", "main.py", "build-appimage.sh"):
+        text = (root / rel).read_text(encoding="utf-8")
+        for needle in forbidden:
+            if needle.lower() in text.lower():
+                raise SystemExit("%s still contains %r" % (rel, needle))
+    widgets = [win] + win.findChildren(QWidget)
+    for widget in widgets:
+        blob = " ".join(
+            str(x) for x in (
+                widget.windowTitle() if hasattr(widget, "windowTitle") else "",
+                widget.text() if hasattr(widget, "text") else "",
+                widget.toolTip() if hasattr(widget, "toolTip") else "",
+            )
+        )
+        for needle in forbidden:
+            if needle.lower() in blob.lower():
+                raise SystemExit("GUI still shows %r on %s" % (needle, type(widget).__name__))
+
+    win._stop_hardware_preview()
+    print("  per-key readout: decoded presets, static/power inspector, and tooltips ok")
 
