@@ -1,0 +1,3 @@
+# MSI RGB-styrning: ge den inloggade användaren skrivåtkomst till
+# SteelSeries KLC USB HID-kontrollern (1038:1122) utan sudo.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="1122", MODE="0660", TAG+="uaccess"
