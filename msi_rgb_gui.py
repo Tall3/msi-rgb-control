@@ -1990,12 +1990,18 @@ def _self_test_key_readout(win: "MainWindow") -> None:
         "A18" + " AI+",
         "MS-" + "183K",
     )
-    root = pathlib.Path(__file__).resolve().parent
-    for rel in ("msi_rgb_gui.py", "keyboard_layout.py", "backend.py", "main.py", "build-appimage.sh"):
-        text = (root / rel).read_text(encoding="utf-8")
-        for needle in forbidden:
-            if needle.lower() in text.lower():
-                raise SystemExit("%s still contains %r" % (rel, needle))
+    # Source files are not present inside a frozen AppImage, so only scan them
+    # when running from the source tree.
+    if not getattr(sys, "frozen", False):
+        root = pathlib.Path(__file__).resolve().parent
+        for rel in ("msi_rgb_gui.py", "keyboard_layout.py", "backend.py", "main.py", "build-appimage.sh"):
+            path = root / rel
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8")
+            for needle in forbidden:
+                if needle.lower() in text.lower():
+                    raise SystemExit("%s still contains %r" % (rel, needle))
     widgets = [win] + win.findChildren(QWidget)
     for widget in widgets:
         blob = " ".join(
