@@ -53,14 +53,9 @@ jobs:
             libfuse2 \
             python3-venv \
             python3-pip \
-            xvfb \
-            libxcb-cursor0 \
-            libxcb-icccm4 \
-            libxcb-keysyms1 \
-            libxcb-xinerama0 \
-            libxkbcommon-x11-0 \
             libegl1 \
-            libgl1
+            libgl1 \
+            libxkbcommon0
 
       - name: Create virtualenv and install Python packages
         if: steps.existing.outputs.skip != 'true'
@@ -92,9 +87,10 @@ jobs:
         if: steps.existing.outputs.skip != 'true'
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
+          QT_QPA_PLATFORM: "offscreen"
         run: |
-          xvfb-run -a ./MSI-RGB-Control.AppImage --appimage-extract-and-run --self-test
-          xvfb-run -a ./MSI-RGB-Control.AppImage --appimage-extract-and-run --version | grep -F "MSI RGB Control ${{ steps.version.outputs.app_version }}"
+          ./MSI-RGB-Control.AppImage --appimage-extract-and-run --self-test
+          ./MSI-RGB-Control.AppImage --appimage-extract-and-run --version | grep -F "MSI RGB Control ${{ steps.version.outputs.app_version }}"
 
       - name: Publish GitHub Release
         if: steps.existing.outputs.skip != 'true'
