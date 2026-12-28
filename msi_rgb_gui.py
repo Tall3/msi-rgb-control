@@ -1,4 +1,4 @@
-"""MSI RGB Control v2.4 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
+"""MSI RGB Control v2.5 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
 from __future__ import annotations
 
 import os
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 import backend
 import keyboard_layout
+from version import APP_VERSION
 
 SWATCHES = [
     ("Red", "ff0000"), ("Orange", "ff6600"), ("Amber", "ffaa00"), ("Yellow", "ffff00"),
@@ -38,6 +39,10 @@ QLabel#title { font-size: 21px; font-weight: 700; color: #ffffff; }
 QLabel#subtitle { color: #8b91a1; font-size: 12px; }
 QLabel#section { font-size: 11px; font-weight: 700; color: #9aa1b2; letter-spacing: 1px; }
 QLabel#hint { color: #8b91a1; font-size: 12px; }
+QLabel#versionBadge {
+    background: #232632; color: #c5cad6; border: 1px solid #3a4054;
+    border-radius: 10px; padding: 3px 9px; font-size: 12px; font-weight: 600;
+}
 QTabWidget::pane { border: none; margin-top: 6px; }
 QTabBar::tab {
     background: #1d2027; color: #9aa1b2; border: 1px solid #2a2e38;
@@ -663,7 +668,7 @@ class ZoneColorCard(QFrame):
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("MSI RGB Control")
+        self.setWindowTitle("MSI RGB Control v%s" % APP_VERSION)
         self.setMinimumSize(900, 560)
 
         self.state = backend.load_state()
@@ -722,6 +727,11 @@ class MainWindow(QMainWindow):
         self.device_badge = QLabel("")
         self.device_badge.setObjectName("hint")
         head.addWidget(self.device_badge, alignment=Qt.AlignRight | Qt.AlignVCenter)
+        self.version_badge = QLabel("v%s" % APP_VERSION)
+        self.version_badge.setObjectName("versionBadge")
+        self.version_badge.setToolTip("MSI RGB Control %s" % APP_VERSION)
+        head.addSpacing(10)
+        head.addWidget(self.version_badge, alignment=Qt.AlignRight | Qt.AlignVCenter)
         outer.addLayout(head)
 
         # --- Global control row (brightness + live + all off)
@@ -1542,14 +1552,17 @@ def main(argv=None) -> int:
     argv = list(sys.argv if argv is None else argv)
     if "--help" in argv or "-h" in argv:
         print(
-            "MSI RGB Control v2.4 - GUI for per-key RGB, logo, and light bar on MSI laptops.\n"
-            "Usage: MSI-RGB-Control.AppImage [--help] [--version] [--self-test] [--dry-run]\n"
-            "  --self-test   check that the interface and backend can load, then exit\n"
-            "  --dry-run     show what would be sent without touching the hardware"
+            (
+                "MSI RGB Control v%s - GUI for per-key RGB, logo, and light bar on MSI laptops.\n"
+                "Usage: MSI-RGB-Control.AppImage [--help] [--version] [--self-test] [--dry-run]\n"
+                "  --self-test   check that the interface and backend can load, then exit\n"
+                "  --dry-run     show what would be sent without touching the hardware"
+            )
+            % APP_VERSION
         )
         return 0
     if "--version" in argv:
-        print("MSI RGB Control 2.4")
+        print("MSI RGB Control %s" % APP_VERSION)
         return 0
 
     if "--dry-run" in argv:
