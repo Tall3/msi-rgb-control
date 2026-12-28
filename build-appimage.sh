@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bygger MSI-RGB-Control.AppImage från källkoden i denna mapp.
+# Builds MSI-RGB-Control.AppImage from the source in this folder.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 PY=.venv/bin/python
@@ -14,7 +14,7 @@ $PY -m PyInstaller --noconfirm --clean --onedir --name msi-rgb-control \
   --exclude-module PySide6.QtMultimedia --exclude-module PySide6.QtCharts --exclude-module tkinter \
   main.py
 
-# libhidapi-hidraw följer med så att appen inte kräver att paketet hidapi är installerat.
+# libhidapi-hidraw is bundled so the app does not require the hidapi package to be installed.
 HIDLIB=$(ldconfig -p | awk '/libhidapi-hidraw\.so\.0 /{print $NF; exit}' || true)
 if [ -n "$HIDLIB" ]; then
   cp -L "$HIDLIB" dist/msi-rgb-control/_internal/
@@ -27,8 +27,8 @@ cp msi-rgb-control.svg AppDir/.DirIcon
 cat > AppDir/msi-rgb-control.desktop <<'DESK'
 [Desktop Entry]
 Type=Application
-Name=MSI RGB-styrning
-Comment=Styr RGB-belysningen på MSI-laptopen
+Name=MSI RGB Control
+Comment=Control RGB lighting on the MSI laptop
 Exec=msi-rgb-control
 Icon=msi-rgb-control
 Terminal=false

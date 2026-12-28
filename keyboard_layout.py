@@ -1,8 +1,8 @@
-"""MSI Stealth A18 AI+ tangentbordslayout (US, enligt foto av datorn) med SteelSeries KLC-koder.
+"""MSI Stealth A18 AI+ keyboard layout (US, based on a photo of the machine) with SteelSeries KLC codes.
 
-Varje tangent: dict(label, codes, x, y, w, h, groups)
-  * x, y, w, h i tangentenheter (1.0 = en vanlig tangent, inkl. mellanrum)
-  * codes: KLC/HID-matriskoder. Tom lista = ingen RGB-LED (stromknappen).
+Each key: dict(label, codes, x, y, w, h, groups)
+  * x, y, w, h in key units (1.0 = one regular key, including spacing)
+  * codes: KLC/HID matrix codes. Empty list = no RGB LED (the power button).
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ NUM_X = MAIN_W + GAP
 TOTAL_W = NUM_X + 4.0
 TOTAL_H = 6.0
 
-POWER_ID = -1  # virtuell kod for stromknappen (riktiga KLC-koder finns i led_map.json)
+POWER_ID = -1  # virtual code for the power button (real KLC codes live in led_map.json)
 
 KEYS: List[Dict] = []
 
@@ -25,7 +25,7 @@ def _k(label, codes, x, y, w=1.0, h=1.0, groups=()):
                  "power": POWER_ID in codes})
 
 
-# ---- Rad 0: Esc, F1..F12, Scroll Lock, Insert, Delete | PrtScr, PgUp, PgDn, Power
+# ---- Row 0: Esc, F1..F12, Scroll Lock, Insert, Delete | PrtScr, PgUp, PgDn, Power
 _top = [("Esc", [0x29], {"mods"})]
 _top += [("F%d" % i, [0x3A + i - 1], {"f_row"}) for i in range(1, 13)]
 _top += [("Scroll\nLock", [0x47], {"mods"}), ("Insert", [0x49], {"mods"}), ("Delete", [0x4C], {"mods"})]
@@ -35,9 +35,9 @@ for i, (lab, codes, g) in enumerate(_top):
 _k("PrtScr\nSysRq", [0x46], NUM_X + 0, 0, 1, 1, {"mods"})
 _k("PgUp\nHome", [0x4B, 0x4A], NUM_X + 1, 0, 1, 1, {"mods"})
 _k("PgDn\nEnd", [0x4E, 0x4D], NUM_X + 2, 0, 1, 1, {"mods"})
-_k("\u23fb", [POWER_ID], NUM_X + 3, 0, 1, 1, set())  # stromknapp (RGB, styrs via chassi-koder)
+_k("\u23fb", [POWER_ID], NUM_X + 3, 0, 1, 1, set())  # power button (RGB, controlled via chassis codes)
 
-# ---- Rad 1
+# ---- Row 1
 _r1 = [("~\n\u0060", [0x35], 1.0, {"num_row"})]
 for i, ch in enumerate("1234567890"):
     _r1.append((ch, [0x1E + i], 1.0, {"num_row"}))
@@ -50,7 +50,7 @@ for lab, codes, w, g in _r1:
 for i, (lab, code) in enumerate([("Num\nLock", 0x53), ("/", 0x54), ("*", 0x55), ("-", 0x56)]):
     _k(lab, [code], NUM_X + i, 1, 1, 1, {"numpad"})
 
-# ---- Rad 2
+# ---- Row 2
 _r2 = [("Tab", [0x2B], 1.5, {"mods"})]
 for ch, code in zip("QWERTYUIOP", [0x14, 0x1A, 0x08, 0x15, 0x17, 0x1C, 0x18, 0x0C, 0x12, 0x13]):
     _r2.append((ch, [code], 1.0, {"letters", "wasd"} if ch == "W" else {"letters"}))
@@ -63,7 +63,7 @@ for i, (lab, code) in enumerate([("7", 0x5F), ("8", 0x60), ("9", 0x61)]):
     _k(lab, [code], NUM_X + i, 2, 1, 1, {"numpad"})
 _k("+", [0x57], NUM_X + 3, 2, 1, 2, {"numpad"})
 
-# ---- Rad 3
+# ---- Row 3
 _r3 = [("Caps Lock", [0x39], 1.75, {"mods"})]
 for ch, code in zip("ASDFGHJKL", [0x04, 0x16, 0x07, 0x09, 0x0A, 0x0B, 0x0D, 0x0E, 0x0F]):
     g = {"letters", "wasd"} if ch in "ASD" else {"letters"}
@@ -76,7 +76,7 @@ for lab, codes, w, g in _r3:
 for i, (lab, code) in enumerate([("4", 0x5C), ("5", 0x5D), ("6", 0x5E)]):
     _k(lab, [code], NUM_X + i, 3, 1, 1, {"numpad"})
 
-# ---- Rad 4
+# ---- Row 4
 _r4 = [("Shift", [0xE1], 2.25, {"mods"})]
 for ch, code in zip("ZXCVBNM", [0x1D, 0x1B, 0x06, 0x19, 0x05, 0x11, 0x10]):
     _r4.append((ch, [code], 1.0, {"letters"}))
@@ -90,7 +90,7 @@ for i, (lab, code) in enumerate([("1", 0x59), ("2", 0x5A), ("3", 0x5B)]):
     _k(lab, [code], NUM_X + i, 4, 1, 1, {"numpad"})
 _k("Enter", [0x58], NUM_X + 3, 4, 1, 2, {"numpad"})
 
-# ---- Rad 5
+# ---- Row 5
 _r5 = [("Ctrl", [0xE0], 1.5, {"mods"}), ("Win", [0xE3], 1.0, {"mods"}), ("Alt", [0xE2], 1.0, {"mods"}),
        ("", [0x2C], 4.5, {"mods"}), ("Alt Gr", [0xE6], 1.0, {"mods"}), ("\\", [0x64], 1.0, {"mods"}),
        ("Copilot", [0x65], 1.0, {"mods"}), ("Fn", [0xF0], 1.0, {"mods"}),
