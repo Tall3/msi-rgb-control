@@ -265,14 +265,17 @@ class KeyTile(QLabel):
             fg = _contrast_text(rr, gg, bb)
         border = "2px solid #ffffff" if self.selected else "1px solid #353b4a"
         font_sz = 11
-        avail = max(8, self.contentsRect().width() - 4)
-        fm = self.fontMetrics()
+        avail_w = max(8, self.contentsRect().width() - 4)
+        avail_h = max(8, self.contentsRect().height() - 2)
+        lines = self.label_text.split("\n") or [""]
         while font_sz > 6:
             f = self.font()
             f.setPixelSize(font_sz)
             f.setBold(True)
             fm = QFontMetrics(f)
-            if all(fm.horizontalAdvance(line) <= avail for line in self.label_text.split("\n")):
+            fits_width = all(fm.horizontalAdvance(line) <= avail_w for line in lines)
+            fits_height = fm.lineSpacing() * len(lines) <= avail_h
+            if fits_width and fits_height:
                 break
             font_sz -= 1
         self.setStyleSheet(
@@ -2428,8 +2431,10 @@ def _self_test_keyboard_geometry() -> None:
     if abs(backspace["w"] - 2.0) > 1e-6 or abs(enter["w"] - 2.25) > 1e-6 or abs(star["w"] - 1.5) > 1e-6:
         raise SystemExit("Enter, Backspace, or the right-edge * key was not narrowed")
     top = [k for k in keys if abs(k["y"]) < 0.01]
-    if len(top) != 20 or any(abs(k["h"] - 0.5) > 1e-6 for k in top):
-        raise SystemExit("top row from Esc through power is not half height")
+    if len(top) != 20 or any(abs(k["h"] - keyboard_layout.TOP_H) > 1e-6 for k in top):
+        raise SystemExit("top row from Esc through power has the wrong height")
+    if not (0.6 <= keyboard_layout.TOP_H < 1.0):
+        raise SystemExit("top row height should stay shorter than a normal key")
     if abs(min(k["x"] for k in top)) > 1e-6 or abs(max(k["x"] + k["w"] for k in top) - keyboard_layout.TOTAL_W) > 1e-6:
         raise SystemExit("top row does not span the keyboard width")
     for i, a in enumerate(keys):

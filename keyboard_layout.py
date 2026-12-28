@@ -10,13 +10,13 @@ from typing import Dict, List, Set
 
 # Main block is 15 units after Enter, Backspace, and the right-edge */\\ key
 # are one unit narrower. The numpad starts on that edge. The top row, from Esc
-# through the power key, is half height and spans the full keyboard width.
+# through the power key, is shorter than the other rows and spans the full keyboard width.
 MAIN_W = 15.0
 GAP = 0.0
 NUM_X = 15.0
 TOTAL_W = NUM_X + 4.0
-TOP_H = 0.5
-TOTAL_H = 5.5
+TOP_H = 0.72
+TOTAL_H = 5.72
 ROW_Y = (TOP_H, TOP_H + 1.0, TOP_H + 2.0, TOP_H + 3.0, TOP_H + 4.0)
 
 POWER_ID = -1  # virtual code for the power button (real KLC codes live in led_map.json)
