@@ -269,6 +269,10 @@ def normalize_state(raw: Dict) -> Dict:
                 seen.add(code)
                 overrides.append(code)
     st["preset_overrides"] = overrides
+    layout = st.get("keyboard_layout")
+    if layout not in ("auto", "us", "se", "se-nodeadkeys", "no", "dk", "fi", "de", "gb"):
+        layout = "auto"
+    st["keyboard_layout"] = layout
     return st
 
 
@@ -588,6 +592,48 @@ def apply_power(color: str, brightness: int = 100, power_brightness: int = 100, 
         rgb + (n, int(power_brightness), int(brightness)))
 
 
+def _effect_bind_packet(codes: List[int], slot: int) -> bytearray:
+    """Bind keys to an effect slot with a mode-0 0x0E table."""
+    n = len(codes)
+    packet = [0x0E, 0x00, n & 0xFF, 0x00]
+    for code in codes:
+        packet += [0, 0, 0, 0, 0, 0, 0, 0, slot & 0xFF, 0x00, 0x00, int(code) & 0xFF]
+    packet += [0] * (12 * (42 - n))
+    packet += [0] * 14 + [0x08, 0x39]
+    if len(packet) != 524:
+        raise RGBError("Drain key packet has the wrong length.")
+    return bytearray(packet)
+
+
+def _preset_reports(preset_name: str, reports: List[str]) -> List:
+    """Return the packets to send for a preset.
+
+    The bundled GE75 Drain capture programs only 11 keys. Keep its valid Drain
+    effect packet, and bind every physical key to that effect. Empty effect
+    frames are never sent.
+    """
+    if preset_name != "drain":
+        return list(reports)
+    effect_packets = []
+    for hex_pkt in reports:
+        packet = bytes.fromhex(hex_pkt)
+        if packet and packet[0] == 0x0B and packet[0x96] >= 1 and (packet[0x98] | (packet[0x99] << 8)) >= 1:
+            effect_packets.append(hex_pkt)
+    if not effect_packets:
+        raise RGBError("Drain preset has no safe effect packet.")
+    codes = list(PHYSICAL_CODES)
+    avoid = device.region_count_codes()
+    tables = []
+    i = 0
+    while i < len(codes):
+        size = min(40, len(codes) - i)
+        while size in avoid and size > 1:
+            size -= 1
+        tables.append(_effect_bind_packet(codes[i:i + size], 0))
+        i += size
+    return effect_packets + tables
+
+
 def apply_vendor_preset(preset_name: str, dry_run: bool = False,
                         overrides: Optional[Dict[int, str]] = None,
                         brightness: int = 100,
@@ -604,11 +650,11 @@ def apply_vendor_preset(preset_name: str, dry_run: bool = False,
     presets = MSI_Keyboard.get_model_presets(device.MODEL)
     if preset_name not in presets:
         raise RGBError("Unknown msi-perkeyrgb preset: %s" % preset_name)
-    reports = presets[preset_name]
+    reports = _preset_reports(preset_name, presets[preset_name])
     kb = _open(dry_run)
     try:
         for hex_pkt in reports:
-            kb.send_feature_report(bytearray.fromhex(hex_pkt))
+            kb.send_feature_report(bytearray.fromhex(hex_pkt) if isinstance(hex_pkt, str) else bytearray(hex_pkt))
         kb.send_output_report(bytearray(make_refresh_packet()))
     except Exception as e:  # noqa: BLE001
         raise _translate(e) from e

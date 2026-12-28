@@ -1,4 +1,4 @@
-"""MSI RGB Control v2.9 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
+"""MSI RGB Control v2.10 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
 from __future__ import annotations
 
 import os
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 import backend
 import keyboard_layout
+import keymap_labels
 import preset_preview
 from version import APP_VERSION
 
@@ -194,6 +195,7 @@ class KeyTile(QLabel):
         super().__init__(spec["label"], parent)
         self.spec = spec
         self.label_text = spec["label"]
+        self.default_label = spec["label"]
         self.codes = list(spec["codes"])
         self.rgb_capable = bool(spec["codes"])
         self.hex_color = "000000"
@@ -222,6 +224,12 @@ class KeyTile(QLabel):
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
+        if hasattr(self, "brightness_cache"):
+            self.refresh_style(self.brightness_cache)
+
+    def set_legend(self, label: str):
+        self.label_text = label
+        self.setText(label)
         if hasattr(self, "brightness_cache"):
             self.refresh_style(self.brightness_cache)
 
@@ -848,9 +856,37 @@ class MainWindow(QMainWindow):
         self._bright_debounce.timeout.connect(self.apply_full_state)
 
         self._build()
+        self._apply_keyboard_layout()
         self._sync_ui()
         self._restore_saved_preset_preview()
         self._show_device_status()
+
+    def _layout_choice_changed(self, _index: int = 0):
+        if not hasattr(self, "layout_combo"):
+            return
+        choice = self.layout_combo.currentData() or "auto"
+        self.state["keyboard_layout"] = choice
+        self._apply_keyboard_layout()
+        self._persist()
+        self._refresh_key_readout()
+
+    def _apply_keyboard_layout(self):
+        choice = self.state.get("keyboard_layout") or "auto"
+        resolved = keymap_labels.resolve_layout(choice)
+        if hasattr(self, "layout_combo"):
+            self.layout_combo.blockSignals(True)
+            index = self.layout_combo.findData(choice)
+            self.layout_combo.setCurrentIndex(index if index >= 0 else 0)
+            self.layout_combo.blockSignals(False)
+        if hasattr(self, "layout_status"):
+            if choice == "auto":
+                self.layout_status.setText("Detected: %s" % keymap_labels.choice_label(resolved))
+            else:
+                self.layout_status.setText("")
+        if not hasattr(self, "kb_widget"):
+            return
+        for tile in self.kb_widget.tiles:
+            tile.set_legend(keymap_labels.label_for_codes(resolved, tile.codes, tile.default_label))
 
     def _guess_initial_brush(self) -> str:
         vals = list(self.state["keys"].values())
@@ -990,6 +1026,19 @@ class MainWindow(QMainWindow):
         self.sel_label.setObjectName("hint")
         top.addWidget(self.sel_label)
         cl.addLayout(top)
+
+        layout_row = QHBoxLayout()
+        layout_row.setSpacing(8)
+        layout_row.addWidget(QLabel("Keyboard layout:"))
+        self.layout_combo = QComboBox()
+        for layout_id, label, _xkb, _variant in keymap_labels.LAYOUT_CHOICES:
+            self.layout_combo.addItem(label, layout_id)
+        self.layout_combo.currentIndexChanged.connect(self._layout_choice_changed)
+        layout_row.addWidget(self.layout_combo)
+        self.layout_status = QLabel("")
+        self.layout_status.setObjectName("hint")
+        layout_row.addWidget(self.layout_status, 1)
+        cl.addLayout(layout_row)
 
         self.kb_widget = KeyboardWidget()
         self.kb_widget.selectionChanged.connect(self._on_selection_changed)
@@ -2095,13 +2144,15 @@ def _self_test_live_preview(win: "MainWindow") -> None:
         period = preset_preview.preset_period_seconds(name)
         scene = preset_preview.decode_preset(name)
         animated = [effect for effect in scene.effects.values() if effect.animated]
-        if not animated or abs(period - max(effect.total for effect in animated) * preset_preview.TIME_UNIT) > 1e-9:
+        rate = preset_preview.PREVIEW_RATE.get(name, 1.0)
+        expected = max(effect.total for effect in animated) * preset_preview.TIME_UNIT / rate if animated else 0.0
+        if not animated or abs(period - expected) > 1e-9:
             raise SystemExit("preset %s period %.4fs does not match decoded tick totals" % (name, period))
         sample = next(
             code for code, binding in scene.keys.items()
             if binding.mode == 0 and scene.effects.get(binding.effect) and scene.effects[binding.effect].animated
         )
-        slot_period = preset_preview.effect_period_seconds(scene.effects[scene.keys[sample].effect])
+        slot_period = preset_preview.effect_period_seconds(scene.effects[scene.keys[sample].effect], name)
         loop_a = preset_preview.color_for_key(name, 0.4, [sample])
         loop_b = preset_preview.color_for_key(name, 0.4 + slot_period, [sample])
         if loop_a != loop_b:
@@ -2248,6 +2299,74 @@ def _self_test_key_readout(win: "MainWindow") -> None:
     dinfo = win.key_info_label.full_text()
     if 'Hardware preset "Drain"' not in dinfo:
         raise SystemExit("drain inspector mismatch: %r" % dinfo)
+    drain_before = win.kb_widget.preview_snapshot()
+    lit = sum(1 for tile in win.kb_widget.tiles if tile.preview_rgb and sum(tile.preview_rgb) > 20)
+    if lit < 40:
+        raise SystemExit("drain preview lit only %d keys" % lit)
+    win.advance_preview(0.45)
+    if win.kb_widget.preview_snapshot() == drain_before:
+        raise SystemExit("drain preview did not animate")
+
+    win.apply_vendor_preset("rainbow-split")
+    # Centre-out mirror: a key beside the centre changes before the outer keys,
+    # and the left and right halves move apart together.
+    center = win.kb_widget.code_to_tile[0x0E].preview_rgb
+    left = win.kb_widget.code_to_tile[0x04].preview_rgb
+    right = win.kb_widget.code_to_tile[0x0F].preview_rgb
+    win.advance_preview(0.20)
+    center_later = win.kb_widget.code_to_tile[0x0E].preview_rgb
+    if center == center_later and left == win.kb_widget.code_to_tile[0x04].preview_rgb:
+        raise SystemExit("rainbow split preview did not animate")
+    delay_left = preset_preview._wave_delay_ticks(
+        preset_preview.decode_preset("rainbow-split").effects[
+            preset_preview.decode_preset("rainbow-split").keys[0x04].effect
+        ],
+        0x04,
+        "rainbow-split",
+    )
+    delay_center = preset_preview._wave_delay_ticks(
+        preset_preview.decode_preset("rainbow-split").effects[
+            preset_preview.decode_preset("rainbow-split").keys[0x0E].effect
+        ],
+        0x0E,
+        "rainbow-split",
+    )
+    delay_right = preset_preview._wave_delay_ticks(
+        preset_preview.decode_preset("rainbow-split").effects[
+            preset_preview.decode_preset("rainbow-split").keys[0x0F].effect
+        ],
+        0x0F,
+        "rainbow-split",
+    )
+    if not (delay_center < delay_left and delay_center < delay_right):
+        raise SystemExit(
+            "rainbow split does not leave the centre: center=%.1f left=%.1f right=%.1f"
+            % (delay_center, delay_left, delay_right)
+        )
+
+    disco_period = preset_preview.preset_period_seconds("disco")
+    aqua_period = preset_preview.preset_period_seconds("aqua")
+    if disco_period < 3.5:
+        raise SystemExit("disco preview was not slowed: period %.2fs" % disco_period)
+    if aqua_period < 3.6:
+        raise SystemExit("aqua preview was not slowed slightly: period %.2fs" % aqua_period)
+
+    saved_layout = win.state.get("keyboard_layout")
+    win.state["keyboard_layout"] = "se-nodeadkeys"
+    win._apply_keyboard_layout()
+    grave = win.kb_widget.code_to_tile[0x35].label_text
+    aa = win.kb_widget.code_to_tile[0x2F].label_text
+    oo = win.kb_widget.code_to_tile[0x33].label_text
+    if "§" not in grave or "Å" not in aa or "Ö" not in oo:
+        raise SystemExit("Swedish legends missing: %r %r %r" % (grave, aa, oo))
+    old_state = backend.normalize_state({"keys": {"26": "112233"}})
+    if old_state.get("keyboard_layout") != "auto":
+        raise SystemExit("old state files must default keyboard layout to auto")
+    detected = keymap_labels.detect_layout()
+    if detected not in keymap_labels.LAYOUT_IDS or detected == "auto":
+        raise SystemExit("layout auto-detect returned %r" % detected)
+    win.state["keyboard_layout"] = saved_layout or "auto"
+    win._apply_keyboard_layout()
 
     _self_test_readout_layout(win)
 

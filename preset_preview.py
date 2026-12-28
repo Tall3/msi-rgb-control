@@ -44,6 +44,12 @@ PREVIEW_LABELS = {
 # packets are counted in these ticks, and each transition rate is added once
 # per tick. Measured KLC/ALC timing is 10 ms per tick.
 TIME_UNIT = 0.01
+# Preview rates relative to that tick clock. Disco's short wavelength and
+# Aqua's fade both run ahead of the keyboard, so those two previews are slowed.
+PREVIEW_RATE = {
+    "disco": 0.50,
+    "aqua": 0.88,
+}
 WAVE_X_MAX = 0x105C
 WAVE_Y_MAX = 0x040D
 MODE_EFFECT = 0
@@ -229,9 +235,37 @@ def decode_preset(preset_name: str) -> PresetScene:
             effects[effect.slot] = effect
         elif op == 0x0E:
             keys.update(_parse_key_packet(packet))
+    if preset_name == "drain":
+        keys = _complete_drain_bindings(effects, keys)
     scene = PresetScene(name=preset_name, effects=effects, keys=keys)
     _SCENES[preset_name] = scene
     return scene
+
+
+def _complete_drain_bindings(effects: Dict[int, Effect], keys: Dict[int, KeyBinding]) -> Dict[int, KeyBinding]:
+    """The GE75 Drain capture only programs 11 keys, and most of those are static off.
+
+    The Drain effect packet itself is a full-keyboard colour wave. When the key
+    table is truncated, bind every physical key to that decoded effect so the
+    preview matches the animation instead of staying dark.
+    """
+    effect = effects.get(0)
+    if effect is None or effect.empty:
+        return keys
+    animated = [binding for binding in keys.values() if binding.mode in (MODE_EFFECT, MODE_EFFECT_REFRESH)]
+    if len(animated) >= 40:
+        return keys
+    completed = dict(keys)
+    for code in keyboard_layout.all_physical_codes():
+        completed[code] = KeyBinding(
+            code=code,
+            mode=MODE_EFFECT,
+            effect=effect.slot,
+            base=(0, 0, 0),
+            reactive=(0, 0, 0),
+            reactive_ms=0,
+        )
+    return completed
 
 
 def decode_all_presets() -> Dict[str, PresetScene]:
@@ -245,17 +279,28 @@ def _wave_unit(value: int, vmax: int) -> float:
     return float(value) / float(vmax)
 
 
-def _wave_delay_ticks(effect: Effect, code: int) -> float:
+def _keyboard_center_x() -> float:
+    return (keyboard_layout.MAIN_W * 0.5) / keyboard_layout.TOTAL_W
+
+
+def _wave_delay_ticks(effect: Effect, code: int, preset_name: str = "") -> float:
     if effect.empty or not effect.has_wave:
         return 0.0
     pos = _key_positions().get(code)
     if pos is None:
         return 0.0
     kx, ky = pos
+    wavelength = max(1, effect.wavelength)
+    # Rainbow Split binds the left half to a left-edge origin and the right half
+    # to a right-edge origin, both with the inward flag. Inward toward those
+    # edge origins means each half leaves the centre and travels outward.
+    if preset_name == "rainbow-split":
+        dist = abs(kx - _keyboard_center_x())
+        phase = dist * (18000.0 / float(wavelength))
+        return phase
     dx = (kx - _wave_unit(effect.origin_x, WAVE_X_MAX)) if effect.along_x else 0.0
     dy = (ky - _wave_unit(effect.origin_y, WAVE_Y_MAX)) if effect.along_y else 0.0
     dist = math.hypot(dx, dy)
-    wavelength = max(1, effect.wavelength)
     # Measured wave spread: a band crosses the canvas in about 18000/wavelength ticks.
     # Outward (flag 1): farther keys lag, so the band leaves the origin.
     # Inward (flag 0): farther keys lead, so the band arrives at the origin.
@@ -309,7 +354,8 @@ def color_for_binding(scene: PresetScene, binding: KeyBinding, t: float) -> RGB:
         effect = scene.effects.get(binding.effect)
         if effect is None or effect.empty:
             return (0, 0, 0)
-        ticks = (t / TIME_UNIT) - _wave_delay_ticks(effect, binding.code)
+        rate = PREVIEW_RATE.get(scene.name, 1.0)
+        ticks = ((t * rate) / TIME_UNIT) - _wave_delay_ticks(effect, binding.code, scene.name)
         return _effect_color(effect, ticks)
     return binding.base
 
@@ -412,17 +458,18 @@ def describe_preset_key(preset: str, codes: List[int], t: float, live: Optional[
     return 'Hardware preset "%s": %s' % (label, describe_binding(scene, binding, rgb))
 
 
-def effect_period_seconds(effect: Effect) -> float:
+def effect_period_seconds(effect: Effect, preset_name: str = "") -> float:
     """Wall-clock length of one effect loop, from the packet's tick total."""
     if effect.empty or effect.total <= 0:
         return 0.0
-    return float(effect.total) * TIME_UNIT
+    rate = PREVIEW_RATE.get(preset_name, 1.0) or 1.0
+    return float(effect.total) * TIME_UNIT / rate
 
 
 def preset_period_seconds(preset: str) -> float:
     """Longest animated loop in a decoded preset, in seconds."""
     scene = decode_preset(preset)
-    periods = [effect_period_seconds(effect) for effect in scene.effects.values()]
+    periods = [effect_period_seconds(effect, preset) for effect in scene.effects.values()]
     return max(periods) if periods else 0.0
 
 
