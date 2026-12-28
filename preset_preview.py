@@ -40,7 +40,9 @@ PREVIEW_LABELS = {
     "roulette": "Roulette",
 }
 
-# Controller tick length used by the KLC effect engine (10 ms).
+# Controller tick length. Durations and the loop total in the captured 0x0B
+# packets are counted in these ticks, and each transition rate is added once
+# per tick. Measured KLC/ALC timing is 10 ms per tick.
 TIME_UNIT = 0.01
 WAVE_X_MAX = 0x105C
 WAVE_Y_MAX = 0x040D
@@ -109,7 +111,8 @@ class Effect:
     along_x: bool = False
     along_y: bool = False
     wavelength: int = 0
-    inward: bool = False
+    # Byte 0x9A: 1 = bands move away from the origin, 0 = toward it.
+    outward: bool = False
     total: int = 0
     empty: bool = False
 
@@ -181,7 +184,7 @@ def _parse_effect(packet: bytes) -> Effect:
         along_x=_u16(packet, 0x90) != 0,
         along_y=_u16(packet, 0x92) != 0,
         wavelength=_u16(packet, 0x94),
-        inward=packet[0x9A] != 0,
+        outward=packet[0x9A] != 0,
         total=total or summed,
         empty=False,
     )
@@ -253,9 +256,11 @@ def _wave_delay_ticks(effect: Effect, code: int) -> float:
     dy = (ky - _wave_unit(effect.origin_y, WAVE_Y_MAX)) if effect.along_y else 0.0
     dist = math.hypot(dx, dy)
     wavelength = max(1, effect.wavelength)
-    # Measured KLC wave spread: delay across the canvas is about 18000/wavelength ticks.
+    # Measured wave spread: a band crosses the canvas in about 18000/wavelength ticks.
+    # Outward (flag 1): farther keys lag, so the band leaves the origin.
+    # Inward (flag 0): farther keys lead, so the band arrives at the origin.
     phase = dist * (18000.0 / float(wavelength))
-    return -phase if effect.inward else phase
+    return phase if effect.outward else -phase
 
 
 def _effect_color(effect: Effect, ticks: float) -> RGB:
@@ -367,7 +372,7 @@ def describe_effect(effect: Optional[Effect]) -> str:
             axes.append("X")
         if effect.along_y:
             axes.append("Y")
-        direction = "inward" if effect.inward else "outward"
+        direction = "outward" if effect.outward else "inward"
         return (
             "wave color-shift slot %d (%s, %s, wavelength %d, loop %.2fs) stops %s"
             % (effect.slot, "/".join(axes), direction, effect.wavelength, loop_s, stops)
@@ -405,6 +410,20 @@ def describe_preset_key(preset: str, codes: List[int], t: float, live: Optional[
         )
     rgb = live if live is not None else color_for_binding(scene, binding, t)
     return 'Hardware preset "%s": %s' % (label, describe_binding(scene, binding, rgb))
+
+
+def effect_period_seconds(effect: Effect) -> float:
+    """Wall-clock length of one effect loop, from the packet's tick total."""
+    if effect.empty or effect.total <= 0:
+        return 0.0
+    return float(effect.total) * TIME_UNIT
+
+
+def preset_period_seconds(preset: str) -> float:
+    """Longest animated loop in a decoded preset, in seconds."""
+    scene = decode_preset(preset)
+    periods = [effect_period_seconds(effect) for effect in scene.effects.values()]
+    return max(periods) if periods else 0.0
 
 
 def key_center(spec: Dict) -> Tuple[float, float]:
