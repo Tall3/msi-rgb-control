@@ -1,4 +1,4 @@
-"""MSI RGB Control v2.11 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
+"""MSI RGB Control v2.12 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
 from __future__ import annotations
 
 import os
@@ -2412,23 +2412,40 @@ def _self_test_keyboard_geometry() -> None:
     keys = keyboard_layout.KEYS
     up = next(k for k in keys if k["label"] == "\u2191")
     down = next(k for k in keys if k["label"] == "\u2193")
-    space = next(k for k in keys if k["codes"] == [0x2C])
+    right = next(k for k in keys if k["label"] == "\u2192")
+    one = next(k for k in keys if k["codes"] == [0x59])
+    two = next(k for k in keys if k["codes"] == [0x5A])
+    zero = next(k for k in keys if k["codes"] == [0x62])
+    backspace = next(k for k in keys if k["codes"] == [0x2A])
+    enter = next(k for k in keys if k["codes"] == [0x28])
+    star = next(k for k in keys if 0x31 in k["codes"])
     if abs((up["x"] + up["w"] / 2) - (down["x"] + down["w"] / 2)) > 1e-6:
         raise SystemExit("Down arrow is not centred under Up")
-    if space["w"] < 5.4:
-        raise SystemExit("spacebar was not widened: %.2f" % space["w"])
+    if abs((right["x"] + right["w"] / 2) - (one["x"] + one["w"] / 2)) > 1e-6:
+        raise SystemExit("Right arrow is not centred under numpad 1")
+    if abs((zero["x"] + zero["w"] / 2) - (two["x"] + two["w"] / 2)) > 1e-6:
+        raise SystemExit("numpad 0 is not centred under numpad 2")
+    if abs(backspace["w"] - 2.0) > 1e-6 or abs(enter["w"] - 2.25) > 1e-6 or abs(star["w"] - 1.5) > 1e-6:
+        raise SystemExit("Enter, Backspace, or the right-edge * key was not narrowed")
+    top = [k for k in keys if abs(k["y"]) < 0.01]
+    if len(top) != 20 or any(abs(k["h"] - 0.5) > 1e-6 for k in top):
+        raise SystemExit("top row from Esc through power is not half height")
+    if abs(min(k["x"] for k in top)) > 1e-6 or abs(max(k["x"] + k["w"] for k in top) - keyboard_layout.TOTAL_W) > 1e-6:
+        raise SystemExit("top row does not span the keyboard width")
     for i, a in enumerate(keys):
         for b in keys[i + 1:]:
             if (a["x"] < b["x"] + b["w"] - 1e-6 and b["x"] < a["x"] + a["w"] - 1e-6
                     and a["y"] < b["y"] + b["h"] - 1e-6 and b["y"] < a["y"] + a["h"] - 1e-6):
                 raise SystemExit("preview keys overlap: %r and %r" % (a["label"], b["label"]))
-    for y in (0, 1, 2, 3, 5):
+    for y in keyboard_layout.ROW_Y:
         main = [k for k in keys if abs(k["y"] - y) < 0.01 and k["x"] < keyboard_layout.NUM_X - 0.01]
-        num = [k for k in keys if abs(k["y"] - y) < 0.01 and k["x"] >= keyboard_layout.NUM_X - 0.01]
+        num = [k for k in keys if k["x"] >= keyboard_layout.NUM_X - 0.01 and k["y"] < y + 1.0 - 1e-6 and k["y"] + k["h"] > y + 1e-6]
         if not main or not num:
             continue
-        if abs(max(k["x"] + k["w"] for k in main) - min(k["x"] for k in num)) > 1e-6:
-            raise SystemExit("numpad is not flush with the main block on row %d" % y)
+        # The bottom row's right arrow sits in the first numpad column.
+        main_right = max(k["x"] + k["w"] for k in main if k["codes"] != [0x4F])
+        if abs(main_right - keyboard_layout.NUM_X) > 1e-6:
+            raise SystemExit("numpad is not flush with the main block on row %.1f" % y)
     if len(keyboard_layout.all_physical_codes()) != 104:
         raise SystemExit("physical key codes changed")
     swedish = keymap_labels.label_for_codes("se-nodeadkeys", [0x35], "")

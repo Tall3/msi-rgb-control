@@ -1,6 +1,6 @@
 # MSI RGB Control
 
-Graphical Linux tool for controlling RGB lighting on MSI laptops that use the SteelSeries KLC controller (`1038:1122`). The application window title is **MSI RGB Control v2.11**, the top bar shows a **v2.11** badge, and this repository ships version **2.11**. The GUI is in English. It is built with PySide6 / Qt 6 and runs on both Wayland and X11.
+Graphical Linux tool for controlling RGB lighting on MSI laptops that use the SteelSeries KLC controller (`1038:1122`). The application window title is **MSI RGB Control v2.12**, the top bar shows a **v2.12** badge, and this repository ships version **2.12**. The GUI is in English. It is built with PySide6 / Qt 6 and runs on both Wayland and X11.
 
 You can colour each key individually, set brightness per key, control the lid logo and the front light bar, save favourites, and apply built-in profiles — without `sudo` once the udev rule is in place.
 
@@ -32,7 +32,7 @@ This project is unofficial and is not affiliated with MSI or SteelSeries.
 
 - **Per-key RGB and per-key brightness (0–100 %).** Every physical key has its own colour and its own brightness. Global brightness then scales the whole layout on top of that.
 - **Keyboard layout picker.** The preview can show English US, Swedish, Swedish without dead keys, Norwegian, Danish, Finnish, German, or UK legends. Auto-detect reads KDE `kxkbrc`, then `localectl`, then `setxkbmap`. Only the printed labels change; the physical keys and LED codes stay the same. The choice is saved in `state.json`.
-- **Exact MSI Stealth layout.** The map follows the selected legend layout on the same physical key positions, including the function row, numeric keypad, arrow keys, Copilot key, and power button. The spacebar is wide enough for Down to sit under Up, and the numpad sits flush against the main block. `⏻` is linked directly to the logo/light bar: until the power button has its own mapped LED codes, it follows the chassis lighting.
+- **Exact MSI Stealth layout.** The map follows the selected legend layout on the same physical key positions, including the function row, numeric keypad, arrow keys, Copilot key, and power button. Down sits under Up, Right sits under numpad 1, and numpad 0 sits under numpad 2. The top row from Esc through the power key is half height and spans the keyboard width. `⏻` is linked directly to the logo/light bar: until the power button has its own mapped LED codes, it follows the chassis lighting.
 - **Paint mode.** Turn on paint mode and click or drag to paint with the selected colour and brightness. With paint mode off, select keys (click, Ctrl+click, or drag) and use **Color selected**, **Turn selected off**, or **Color all**.
 - **Quick-select groups.** The buttons **All**, **WASD**, **Arrows**, **F-row**, **Number row**, **Letters**, **Modifiers**, **Numpad**, and **Clear**.
 - **Favorites.** Save the complete state — per-key colours, per-key brightness, logo, light bar, power button, and global brightness — to `~/.config/msi-rgb-control/favorites.json`.
@@ -165,7 +165,7 @@ python3 -m venv .venv
 .venv/bin/python main.py
 ```
 
-`python3 main.py --dry-run` starts the GUI without writing to the hardware. `python3 main.py --self-test` dry-runs key, logo, light-bar, and preset writes, and checks the live hardware-preset preview and per-key readout. `python3 main.py --version` prints `MSI RGB Control 2.11`.
+`python3 main.py --dry-run` starts the GUI without writing to the hardware. `python3 main.py --self-test` dry-runs key, logo, light-bar, and preset writes, and checks the live hardware-preset preview and per-key readout. `python3 main.py --version` prints `MSI RGB Control 2.12`.
 
 ## Credits & licenses
 
