@@ -1,4 +1,4 @@
-"""MSI RGB Control v2.10 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
+"""MSI RGB Control v2.11 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
 from __future__ import annotations
 
 import os
@@ -2401,7 +2401,37 @@ def _self_test_key_readout(win: "MainWindow") -> None:
                 raise SystemExit("GUI still shows %r on %s" % (needle, type(widget).__name__))
 
     win._stop_hardware_preview()
+    _self_test_keyboard_geometry()
     print("  per-key readout: decoded presets, static/power inspector, tooltips, and fixed 3-line layout ok")
+
+
+def _self_test_keyboard_geometry() -> None:
+    """Preview geometry: Down under Up, numpad flush, no overlapping keys, codes unchanged."""
+    keys = keyboard_layout.KEYS
+    up = next(k for k in keys if k["label"] == "\u2191")
+    down = next(k for k in keys if k["label"] == "\u2193")
+    space = next(k for k in keys if k["codes"] == [0x2C])
+    if abs((up["x"] + up["w"] / 2) - (down["x"] + down["w"] / 2)) > 1e-6:
+        raise SystemExit("Down arrow is not centred under Up")
+    if space["w"] < 5.4:
+        raise SystemExit("spacebar was not widened: %.2f" % space["w"])
+    for i, a in enumerate(keys):
+        for b in keys[i + 1:]:
+            if (a["x"] < b["x"] + b["w"] - 1e-6 and b["x"] < a["x"] + a["w"] - 1e-6
+                    and a["y"] < b["y"] + b["h"] - 1e-6 and b["y"] < a["y"] + a["h"] - 1e-6):
+                raise SystemExit("preview keys overlap: %r and %r" % (a["label"], b["label"]))
+    for y in (0, 1, 2, 3, 5):
+        main = [k for k in keys if abs(k["y"] - y) < 0.01 and k["x"] < keyboard_layout.NUM_X - 0.01]
+        num = [k for k in keys if abs(k["y"] - y) < 0.01 and k["x"] >= keyboard_layout.NUM_X - 0.01]
+        if not main or not num:
+            continue
+        if abs(max(k["x"] + k["w"] for k in main) - min(k["x"] for k in num)) > 1e-6:
+            raise SystemExit("numpad is not flush with the main block on row %d" % y)
+    if len(keyboard_layout.all_physical_codes()) != 104:
+        raise SystemExit("physical key codes changed")
+    swedish = keymap_labels.label_for_codes("se-nodeadkeys", [0x35], "")
+    if "§" not in swedish:
+        raise SystemExit("Swedish legend missing after geometry change")
 
 
 def _self_test_readout_layout(win: "MainWindow") -> None:

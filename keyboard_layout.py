@@ -8,9 +8,11 @@ from __future__ import annotations
 
 from typing import Dict, List, Set
 
-MAIN_W = 15.0
-GAP = 0.45
-NUM_X = MAIN_W + GAP
+# Rows above the arrows stay 15 units. The spacebar is one unit wider so Down
+# sits under Up, and the right arrow ends at x=16. The numpad starts there.
+MAIN_W = 16.0
+GAP = 0.0
+NUM_X = 16.0
 TOTAL_W = NUM_X + 4.0
 TOTAL_H = 6.0
 
@@ -42,7 +44,7 @@ _r1 = [("~\n\u0060", [0x35], 1.0, {"num_row"})]
 for i, ch in enumerate("1234567890"):
     _r1.append((ch, [0x1E + i], 1.0, {"num_row"}))
 _r1 += [("_\n-", [0x2D], 1.0, {"num_row"}), ("+\n=", [0x2E], 1.0, {"num_row"}),
-        ("\u2190 Backspace", [0x2A], 2.0, {"mods"})]
+        ("\u2190 Backspace", [0x2A], 3.0, {"mods"})]
 x = 0.0
 for lab, codes, w, g in _r1:
     _k(lab, codes, x, 1, w, 1, g)
@@ -54,7 +56,7 @@ for i, (lab, code) in enumerate([("Num\nLock", 0x53), ("/", 0x54), ("*", 0x55), 
 _r2 = [("Tab", [0x2B], 1.5, {"mods"})]
 for ch, code in zip("QWERTYUIOP", [0x14, 0x1A, 0x08, 0x15, 0x17, 0x1C, 0x18, 0x0C, 0x12, 0x13]):
     _r2.append((ch, [code], 1.0, {"letters", "wasd"} if ch == "W" else {"letters"}))
-_r2 += [("[", [0x2F], 1.0, {"letters"}), ("]", [0x30], 1.0, {"letters"}), ("\\", [0x31, 0x32], 1.5, {"letters"})]
+_r2 += [("[", [0x2F], 1.0, {"letters"}), ("]", [0x30], 1.0, {"letters"}), ("\\", [0x31, 0x32], 2.5, {"letters"})]
 x = 0.0
 for lab, codes, w, g in _r2:
     _k(lab, codes, x, 2, w, 1, g)
@@ -68,7 +70,7 @@ _r3 = [("Caps Lock", [0x39], 1.75, {"mods"})]
 for ch, code in zip("ASDFGHJKL", [0x04, 0x16, 0x07, 0x09, 0x0A, 0x0B, 0x0D, 0x0E, 0x0F]):
     g = {"letters", "wasd"} if ch in "ASD" else {"letters"}
     _r3.append((ch, [code], 1.0, g))
-_r3 += [(";", [0x33], 1.0, {"letters"}), ("'", [0x34], 1.0, {"letters"}), ("Enter \u21b5", [0x28], 2.25, {"mods"})]
+_r3 += [(";", [0x33], 1.0, {"letters"}), ("'", [0x34], 1.0, {"letters"}), ("Enter \u21b5", [0x28], 3.25, {"mods"})]
 x = 0.0
 for lab, codes, w, g in _r3:
     _k(lab, codes, x, 3, w, 1, g)
@@ -92,7 +94,7 @@ _k("Enter", [0x58], NUM_X + 3, 4, 1, 2, {"numpad"})
 
 # ---- Row 5
 _r5 = [("Ctrl", [0xE0], 1.5, {"mods"}), ("Win", [0xE3], 1.0, {"mods"}), ("Alt", [0xE2], 1.0, {"mods"}),
-       ("", [0x2C], 4.5, {"mods"}), ("Alt Gr", [0xE6], 1.0, {"mods"}), ("\\", [0x64], 1.0, {"mods"}),
+       ("", [0x2C], 5.5, {"mods"}), ("Alt Gr", [0xE6], 1.0, {"mods"}), ("\\", [0x64], 1.0, {"mods"}),
        ("Copilot", [0x65], 1.0, {"mods"}), ("Fn", [0xF0], 1.0, {"mods"}),
        ("\u2190", [0x50], 1.0, {"arrows"}), ("\u2193", [0x51], 1.0, {"arrows"}), ("\u2192", [0x4F], 1.0, {"arrows"})]
 x = 0.0
