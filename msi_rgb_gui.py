@@ -1,4 +1,4 @@
-"""MSI RGB Control v2.7 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
+"""MSI RGB Control v2.8 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
 from __future__ import annotations
 
 import os
@@ -766,6 +766,7 @@ class MainWindow(QMainWindow):
 
         self._build()
         self._sync_ui()
+        self._restore_saved_preset_preview()
         self._show_device_status()
 
     def _guess_initial_brush(self) -> str:
@@ -1221,13 +1222,25 @@ class MainWindow(QMainWindow):
         code_txt = "0x%02x" % codes[0] if codes else "?"
         name = self._tile_label(tile)
         if self.active_vendor_preset:
+            label = preset_preview.preset_label(self.active_vendor_preset)
+            if self._codes_overridden(codes):
+                color = self.state["keys"].get(str(codes[0]), tile.hex_color)
+                kbr = int(self.state["key_brightness"].get(str(codes[0]), tile.key_brightness))
+                if color == "000000" or kbr == 0 or br == 0:
+                    detail = 'Off · override on preset "%s"' % label
+                else:
+                    detail = (
+                        'Static #%s · Key brightness %d%% · Global %d%% (effective %d%%) · override on preset "%s"'
+                        % (color, kbr, br, self._effective_percent(kbr, br), label)
+                    )
+                return "%s (%s) — %s" % (name, code_txt, detail)
             live = tile.preview_rgb
             if live is None:
                 live = backend.effective_rgb(tile.hex_color, tile.key_brightness, br)
             detail = preset_preview.describe_preset_key(
                 self.active_vendor_preset, codes, self._preview_time, live
             )
-            return "%s (%s) — %s" % (name, code_txt, detail)
+            return "%s (%s) — follows preset · %s" % (name, code_txt, detail)
 
         color = tile.hex_color
         kbr = int(tile.key_brightness)
@@ -1405,8 +1418,9 @@ class MainWindow(QMainWindow):
         self.choose_key_swatch(hx)
 
     def _on_keys_painted(self, codes: List[int]):
-        self._stop_hardware_preview(reload_keys=False)
         real, has_power = self._split_power(codes)
+        if not self.active_vendor_preset:
+            self._stop_hardware_preview(reload_keys=False)
         for c in real:
             self.state["keys"][str(c)] = self.active_key_color
             self.state["key_brightness"][str(c)] = self.active_key_brightness
@@ -1416,9 +1430,13 @@ class MainWindow(QMainWindow):
             self._power_pending = True
             self.logo_card.refresh(self.state["logo"], self.state["brightness"])
             self.bar_card.refresh(self.state["lightbar"], self.state["brightness"])
+        self._mark_preset_overrides(real)
         self.state["active_profile"] = None
         self._persist()
-        self._refresh_key_readout()
+        if self.active_vendor_preset:
+            self._paint_preset_preview()
+        else:
+            self._refresh_key_readout()
         if self.live_check.isChecked():
             self._key_debounce.start()
 
@@ -1436,7 +1454,8 @@ class MainWindow(QMainWindow):
         if not self.kb_widget.selected_codes:
             self.set_status("Select at least one key first (or turn on Paint mode).", error=True)
             return
-        self._stop_hardware_preview()
+        if not self.active_vendor_preset:
+            self._stop_hardware_preview()
         real, has_power = self._split_power(self.kb_widget.selected_codes)
         updates = {c: self.active_key_color for c in real}
         for c, hx in updates.items():
@@ -1444,6 +1463,7 @@ class MainWindow(QMainWindow):
             self.state["key_brightness"][str(c)] = self.active_key_brightness
         if has_power:
             self._set_power_state(self.active_key_color, self.active_key_brightness)
+        self._mark_preset_overrides(real)
         self.state["active_profile"] = None
         self._persist()
         self._sync_ui()
@@ -1457,7 +1477,8 @@ class MainWindow(QMainWindow):
         if not self.kb_widget.selected_codes:
             self.set_status("Select at least one key first.", error=True)
             return
-        self._stop_hardware_preview()
+        if not self.active_vendor_preset:
+            self._stop_hardware_preview()
         real, has_power = self._split_power(self.kb_widget.selected_codes)
         updates = {c: "000000" for c in real}
         for c in updates:
@@ -1465,6 +1486,7 @@ class MainWindow(QMainWindow):
         if has_power:
             self._set_power_state(color="000000")
         self._power_off_pending = has_power
+        self._mark_preset_overrides(real)
         self.state["active_profile"] = None
         self._persist()
         self._sync_ui()
@@ -1477,6 +1499,8 @@ class MainWindow(QMainWindow):
 
     def paint_all_keys(self):
         self._stop_hardware_preview()
+        self.state["active_vendor_preset"] = None
+        self.state["preset_overrides"] = []
         updates = {c: self.active_key_color for c in backend.PHYSICAL_CODES}
         for c, hx in updates.items():
             self.state["keys"][str(c)] = hx
@@ -1516,8 +1540,13 @@ class MainWindow(QMainWindow):
         for c in codes:
             self.state["key_brightness"][str(c)] = v
         self.state["active_profile"] = None
-        self._stop_hardware_preview(reload_keys=False)
-        self._reload_keyboard()
+        if self.active_vendor_preset:
+            self._mark_preset_overrides(codes)
+            self._reload_keyboard()
+            self._paint_preset_preview()
+        else:
+            self._stop_hardware_preview(reload_keys=False)
+            self._reload_keyboard()
         self._persist()
         if self.live_check.isChecked():
             self._key_bright_debounce.start()
@@ -1543,15 +1572,19 @@ class MainWindow(QMainWindow):
         if not self.kb_widget.selected_codes:
             self.set_status("Select at least one key first.", error=True)
             return
-        self._stop_hardware_preview()
+        if not self.active_vendor_preset:
+            self._stop_hardware_preview()
         v = self.key_bright_slider.value()
         real, has_power = self._split_power(self.kb_widget.selected_codes)
         if has_power:
             self._set_power_state(brightness=v)
         for c in real:
             self.state["key_brightness"][str(c)] = v
+        self._mark_preset_overrides(real)
         self._persist()
         self._reload_keyboard()
+        if self.active_vendor_preset:
+            self._paint_preset_preview()
         self._send_selected_brightness()
 
     # ---------------------------------------------- logo / bar / profiles
@@ -1628,10 +1661,17 @@ class MainWindow(QMainWindow):
 
     def apply_vendor_preset(self, name: str):
         self.state["active_profile"] = None
+        self.state["active_vendor_preset"] = name
+        self.state["preset_overrides"] = []
         self._persist()
         self._sync_ui()
         ok = self._run(
-            lambda: backend.apply_vendor_preset(name),
+            lambda: backend.apply_vendor_preset(
+                name,
+                overrides=self._override_color_map(),
+                brightness=self.state["brightness"],
+                key_brightness=self.state["key_brightness"],
+            ),
             "Applied",
         )
         if ok:
@@ -1661,6 +1701,9 @@ class MainWindow(QMainWindow):
         self._bright_debounce.stop()
         self._key_debounce.stop()
         self._pending_keys.clear()
+        if self.active_vendor_preset:
+            self._resend_active_preset("Sent")
+            return
         self._stop_hardware_preview()
         self._run(lambda: backend.apply_all(self.state), "Sent")
 
@@ -1705,14 +1748,22 @@ class MainWindow(QMainWindow):
         fav = self._selected_fav()
         if fav is None:
             return
-        self._stop_hardware_preview(reload_keys=False)
+        self._preview_timer.stop()
+        self.active_vendor_preset = None
+        self.kb_widget.clear_preview()
         self.state = backend.normalize_state(fav)
         self.bright_slider.blockSignals(True)
         self.bright_slider.setValue(self.state["brightness"])
         self.bright_slider.blockSignals(False)
         self._persist()
         self._sync_ui()
-        self._run(lambda: backend.apply_all(self.state), "Loaded favorite '%s'" % fav.get("name"))
+        preset = self.state.get("active_vendor_preset")
+        if preset:
+            self._start_hardware_preview(preset)
+            self._resend_active_preset("Loaded favorite '%s'" % fav.get("name"))
+        else:
+            self._update_preview_status()
+            self._run(lambda: backend.apply_all(self.state), "Loaded favorite '%s'" % fav.get("name"))
 
     def delete_favorite(self):
         fav = self._selected_fav()
@@ -1747,7 +1798,11 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "preview_label"):
             return
         if self.active_vendor_preset:
-            self.preview_label.setText(preset_preview.preview_status_text(self.active_vendor_preset))
+            text = preset_preview.preview_status_text(self.active_vendor_preset)
+            n = len(self._override_codes())
+            if n:
+                text += " · %d key override%s" % (n, "" if n == 1 else "s")
+            self.preview_label.setText(text)
             self.preview_label.setStyleSheet("color: #8ec8ff;")
         else:
             self.preview_label.setText("")
@@ -1757,6 +1812,10 @@ class MainWindow(QMainWindow):
         if not self.active_vendor_preset:
             return
         colors = preset_preview.frame_for_preset(self.active_vendor_preset, self._preview_time)
+        for code in self._override_codes():
+            hx = self.state["keys"].get(str(code), "000000")
+            kbr = self.state["key_brightness"].get(str(code), 100)
+            colors[int(code)] = backend.scale(backend.hex_to_rgb(hx), kbr)
         self.kb_widget.apply_preview_colors(colors, self.state["brightness"])
         self._update_preview_status()
         self._refresh_key_readout()
@@ -1776,8 +1835,65 @@ class MainWindow(QMainWindow):
         self._preview_time += float(dt)
         self._paint_preset_preview()
 
+    def _restore_saved_preset_preview(self):
+        name = self.state.get("active_vendor_preset")
+        if name:
+            self._start_hardware_preview(name)
+
+    def _override_codes(self) -> List[int]:
+        if not self.active_vendor_preset:
+            return []
+        return [int(c) for c in (self.state.get("preset_overrides") or [])]
+
+    def _codes_overridden(self, codes: List[int]) -> bool:
+        overridden = set(self._override_codes())
+        return any(int(c) in overridden for c in codes)
+
+    def _override_color_map(self) -> Dict[int, str]:
+        return {int(c): self.state["keys"].get(str(c), "000000") for c in self._override_codes()}
+
+    def _mark_preset_overrides(self, codes: List[int]):
+        if not self.active_vendor_preset or not codes:
+            return
+        overridden = set(self._override_codes())
+        physical = set(backend.PHYSICAL_CODES)
+        for code in codes:
+            if int(code) in physical:
+                overridden.add(int(code))
+        self.state["active_vendor_preset"] = self.active_vendor_preset
+        self.state["preset_overrides"] = sorted(overridden)
+
+    def _resend_active_preset(self, prefix: str):
+        name = self.active_vendor_preset
+        if not name:
+            return
+        overrides = self._override_color_map()
+        brightness = self.state["brightness"]
+        key_brightness = dict(self.state["key_brightness"])
+        logo = self.state["logo"]
+        lightbar = self.state["lightbar"]
+        power = self.state["power"]
+        power_brightness = self.state["power_brightness"]
+
+        def send():
+            backend.apply_vendor_preset(
+                name,
+                overrides=overrides,
+                brightness=brightness,
+                key_brightness=key_brightness,
+            )
+            backend.apply_logo(logo, brightness)
+            backend.apply_lightbar(lightbar, brightness)
+            if backend.chassis_mapping()["power_mapped"]:
+                backend.apply_power(power, brightness, power_brightness)
+            return preset_preview.preview_status_text(name)
+
+        self._run(send, prefix)
+
     def _start_hardware_preview(self, name: str):
         self.active_vendor_preset = name
+        self.state["active_vendor_preset"] = name
+        self.state.setdefault("preset_overrides", [])
         self._preview_time = 0.0
         self._update_preview_status()
         self._paint_preset_preview()
@@ -1789,6 +1905,8 @@ class MainWindow(QMainWindow):
     def _stop_hardware_preview(self, reload_keys: bool = True):
         was_active = bool(self.active_vendor_preset)
         self.active_vendor_preset = None
+        self.state["active_vendor_preset"] = None
+        self.state["preset_overrides"] = []
         self._preview_timer.stop()
         self._preview_time = 0.0
         self._update_preview_status()
@@ -1840,6 +1958,10 @@ def main(argv=None) -> int:
         r_bar = backend.apply_lightbar("ff6600", 100, dry_run=True)
         r_pow = backend.apply_power("00aaff", 100, 60, dry_run=True)
         r_vp = backend.apply_vendor_preset("aqua", dry_run=True)
+        r_mix = backend.apply_vendor_preset(
+            "aqua", dry_run=True, overrides={0x1A: "ff0000"}, brightness=100,
+            key_brightness={"26": 100},
+        )
         r_all = backend.apply_all(win.state, dry_run=True)
         print(
             "self-test ok: Qt=%s, device=%s, writable=%s, keys=%d"
@@ -1850,6 +1972,7 @@ def main(argv=None) -> int:
         print("  dry-run light bar:", r_bar)
         print("  dry-run ⏻/logo/light bar:", r_pow)
         print("  dry-run msi-perkeyrgb preset:", r_vp)
+        print("  dry-run preset with key override:", r_mix)
         print("  dry-run all:", r_all)
         _self_test_live_preview(win)
         return 0
@@ -1859,13 +1982,18 @@ def main(argv=None) -> int:
 
 
 def _self_test_live_preview(win: "MainWindow") -> None:
-    """Headless check: hardware presets animate the map and stop on static edits."""
+    """Headless check: preset direction, decoded timing, and per-key overrides."""
     os.environ["MSI_LIGHTBAR_DRYRUN"] = "1"
+    win._stop_hardware_preview(reload_keys=False)
     original_state = backend.normalize_state(win.state)
     original_live = win.live_check.isChecked()
     win.live_check.setChecked(False)
     saved_keys = dict(win.state["keys"])
     win.tabs.setCurrentIndex(0)
+
+    old = backend.normalize_state({"keys": {"26": "112233"}, "brightness": 70})
+    if old.get("active_vendor_preset") is not None or old.get("preset_overrides") != []:
+        raise SystemExit("old state files must load without a saved hardware preset")
 
     for name in preset_preview.ANIMATED_PRESETS:
         win.apply_vendor_preset(name)
@@ -1883,6 +2011,23 @@ def _self_test_live_preview(win: "MainWindow") -> None:
         status = win.preview_label.text()
         if "live preview" not in status.lower():
             raise SystemExit("missing live preview status for preset %s: %r" % (name, status))
+        period = preset_preview.preset_period_seconds(name)
+        scene = preset_preview.decode_preset(name)
+        animated = [effect for effect in scene.effects.values() if effect.animated]
+        if not animated or abs(period - max(effect.total for effect in animated) * preset_preview.TIME_UNIT) > 1e-9:
+            raise SystemExit("preset %s period %.4fs does not match decoded tick totals" % (name, period))
+        sample = next(
+            code for code, binding in scene.keys.items()
+            if binding.mode == 0 and scene.effects.get(binding.effect) and scene.effects[binding.effect].animated
+        )
+        slot_period = preset_preview.effect_period_seconds(scene.effects[scene.keys[sample].effect])
+        loop_a = preset_preview.color_for_key(name, 0.4, [sample])
+        loop_b = preset_preview.color_for_key(name, 0.4 + slot_period, [sample])
+        if loop_a != loop_b:
+            raise SystemExit(
+                "preset %s key 0x%02x did not repeat after its decoded period %.2fs"
+                % (name, sample, slot_period)
+            )
 
         # Switching away and back to Tab 1 must keep the animation available.
         win.tabs.setCurrentIndex(1)
@@ -1890,22 +2035,59 @@ def _self_test_live_preview(win: "MainWindow") -> None:
         if win.active_vendor_preset != name:
             raise SystemExit("preview stopped after returning to Tab 1 for preset %s" % name)
 
+    def _lum(rgb):
+        return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+
+    win.apply_vendor_preset("default")
+    scene = preset_preview.decode_preset("default")
+    if not scene.effects[0].outward or scene.effects[0].origin_x < 1400 or scene.effects[0].origin_x > 2200:
+        raise SystemExit("Default packet origin/direction is not a centre outward wave")
+    win.advance_preview(0.40)
+    near = win.kb_widget.code_to_tile[0x0E].preview_rgb
+    far = win.kb_widget.code_to_tile[0x4E].preview_rgb
+    if near is None or far is None or _lum(near) < _lum(far) + 40:
+        raise SystemExit("Default wave did not start at the centre: near=%r far=%r" % (near, far))
+    win.advance_preview(1.10)
+    near = win.kb_widget.code_to_tile[0x0E].preview_rgb
+    far = win.kb_widget.code_to_tile[0x4E].preview_rgb
+    if near is None or far is None or _lum(far) < _lum(near) + 40:
+        raise SystemExit("Default wave did not travel outward: near=%r far=%r" % (near, far))
+
     win.apply_profile("night")
     if win.active_vendor_preset or win._preview_timer.isActive():
         raise SystemExit("static profile did not stop the hardware preview")
     if any(tile.preview_rgb is not None for tile in win.kb_widget.tiles):
         raise SystemExit("static profile left preview colours on the keyboard map")
 
-    win.apply_vendor_preset("rainbow-split")
-    win.kb_widget.set_selection({0x1A})
+    win.apply_vendor_preset("aqua")
+    win.active_key_color = "ff0000"
+    win.active_key_brightness = 100
+    win.kb_widget.set_selection({0x1A, 0x04})
     win.paint_selected()
-    if win.active_vendor_preset or win._preview_timer.isActive():
-        raise SystemExit("painting a key did not stop the hardware preview")
+    if win.active_vendor_preset != "aqua" or not win._preview_timer.isActive():
+        raise SystemExit("painting keys stopped the Aqua preset preview")
+    if set(win.state.get("preset_overrides") or []) != {0x1A, 0x04}:
+        raise SystemExit("painted keys were not recorded as preset overrides: %r" % win.state.get("preset_overrides"))
+    overridden = win.kb_widget.code_to_tile[0x1A].preview_rgb
+    other_before = win.kb_widget.code_to_tile[0x16].preview_rgb
+    win.advance_preview(0.40)
+    if win.kb_widget.code_to_tile[0x1A].preview_rgb != overridden or overridden != (255, 0, 0):
+        raise SystemExit("overridden Aqua key did not stay static: %r" % (win.kb_widget.code_to_tile[0x1A].preview_rgb,))
+    if win.kb_widget.code_to_tile[0x16].preview_rgb == other_before:
+        raise SystemExit("untouched Aqua key stopped animating after a per-key override")
+    win.kb_widget.set_selection({0x1A})
+    if "override on preset" not in win.key_info_label.text().lower():
+        raise SystemExit("override inspector mismatch: %r" % win.key_info_label.text())
+    win.kb_widget.set_selection({0x16})
+    if "follows preset" not in win.key_info_label.text().lower():
+        raise SystemExit("preset-following inspector mismatch: %r" % win.key_info_label.text())
 
     win.apply_vendor_preset("disco")
+    if win.state.get("preset_overrides"):
+        raise SystemExit("selecting a new preset did not clear old overrides")
     win.apply_full_state()
-    if win.active_vendor_preset or win._preview_timer.isActive():
-        raise SystemExit("Send all did not stop the hardware preview")
+    if win.active_vendor_preset != "disco" or not win._preview_timer.isActive():
+        raise SystemExit("Send all did not keep the active hardware preset")
 
     win.apply_vendor_preset("aqua")
     win.all_off()
@@ -1926,7 +2108,8 @@ def _self_test_live_preview(win: "MainWindow") -> None:
     win.live_check.setChecked(original_live)
     win._persist()
     win._sync_ui()
-    print("  live preview: 8 hardware presets animate and stop cleanly")
+    win._restore_saved_preset_preview()
+    print("  live preview: outward Default wave, decoded timing, and Aqua key overrides ok")
     _self_test_key_readout(win)
 
 

@@ -250,6 +250,25 @@ def normalize_state(raw: Dict) -> Dict:
         st["power_brightness"] = 100
     st["live"] = bool(st.get("live", True))
     st.setdefault("active_profile", None)
+    preset = st.get("active_vendor_preset")
+    if preset not in (
+        "default", "aqua", "chakra", "disco", "drain", "freeway", "rainbow-split", "roulette",
+    ):
+        preset = None
+    st["active_vendor_preset"] = preset
+    raw_overrides = st.get("preset_overrides") if isinstance(st.get("preset_overrides"), list) else []
+    overrides: List[int] = []
+    seen = set()
+    if preset:
+        for item in raw_overrides:
+            try:
+                code = int(item)
+            except (TypeError, ValueError):
+                continue
+            if code in PHYSICAL_CODES and code not in seen:
+                seen.add(code)
+                overrides.append(code)
+    st["preset_overrides"] = overrides
     return st
 
 
@@ -569,8 +588,17 @@ def apply_power(color: str, brightness: int = 100, power_brightness: int = 100, 
         rgb + (n, int(power_brightness), int(brightness)))
 
 
-def apply_vendor_preset(preset_name: str, dry_run: bool = False) -> str:
-    """Send a built-in SteelSeries preset from msi-perkeyrgb (e.g. aqua, disco, roulette)."""
+def apply_vendor_preset(preset_name: str, dry_run: bool = False,
+                        overrides: Optional[Dict[int, str]] = None,
+                        brightness: int = 100,
+                        key_brightness: Optional[Dict] = None) -> str:
+    """Send a built-in SteelSeries preset from msi-perkeyrgb (e.g. aqua, disco, roulette).
+
+    The 0x0E region table can bind one key to an effect slot and another key to a
+    steady colour in the same configuration. ``overrides`` maps key codes to static
+    hex colours; those keys are rewritten as mode-1 static entries after the preset
+    packets, and every other key keeps the preset effect.
+    """
     from msi_perkeyrgb.msi_keyboard import MSI_Keyboard
     from msi_perkeyrgb.msiprotocol import make_refresh_packet
     presets = MSI_Keyboard.get_model_presets(device.MODEL)
@@ -587,7 +615,11 @@ def apply_vendor_preset(preset_name: str, dry_run: bool = False) -> str:
     finally:
         _close(kb)
     label = VENDOR_PRESET_LABELS.get(preset_name, preset_name)
-    return "preset '%s' (%d packets)" % (label, len(reports))
+    summary = "preset '%s' (%d packets)" % (label, len(reports))
+    if overrides:
+        apply_keys(overrides, brightness, dry_run=dry_run, key_brightness=key_brightness)
+        summary += ", %d key override(s)" % len(overrides)
+    return summary
 
 
 def apply_all(state: Dict, dry_run: bool = False) -> str:
