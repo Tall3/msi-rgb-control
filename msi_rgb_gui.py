@@ -1,4 +1,4 @@
-"""MSI RGB Control v2.8 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
+"""MSI RGB Control v2.9 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
 from __future__ import annotations
 
 import os
@@ -6,7 +6,7 @@ import sys
 from typing import Dict, List, Optional, Set, Tuple
 
 from PySide6.QtCore import Qt, QTimer, QSize, Signal, QPoint
-from PySide6.QtGui import QColor, QMouseEvent, QFontMetrics, QGuiApplication
+from PySide6.QtGui import QColor, QMouseEvent, QFontMetrics, QGuiApplication, QTextLayout, QTextOption
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QPushButton, QSlider, QCheckBox, QLineEdit, QListWidget,
@@ -96,6 +96,89 @@ def section(text: str) -> QLabel:
     l = QLabel(text.upper())
     l.setObjectName("section")
     return l
+
+
+class KeyReadoutLabel(QLabel):
+    """Fixed three-line key readout. Longer text is elided; the tooltip keeps the full string."""
+
+    LINES = 3
+
+    def __init__(self, text: str = "", parent=None):
+        super().__init__(parent)
+        self._full_text = ""
+        self.setWordWrap(True)
+        self.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.set_readout(text)
+
+    def full_text(self) -> str:
+        return self._full_text
+
+    def reserved_height(self) -> int:
+        self.ensurePolished()
+        metrics = QFontMetrics(self.font())
+        margins = self.contentsMargins()
+        return metrics.lineSpacing() * self.LINES + margins.top() + margins.bottom() + self.margin() * 2
+
+    def set_readout(self, text: str):
+        self._full_text = text or ""
+        self.setToolTip(self._full_text)
+        self._lock_height()
+        fitted = self._fitted_text()
+        if self.text() != fitted:
+            super().setText(fitted)
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._lock_height()
+        fitted = self._fitted_text()
+        if self.text() != fitted:
+            super().setText(fitted)
+
+    def showEvent(self, ev):
+        super().showEvent(ev)
+        self._lock_height()
+        fitted = self._fitted_text()
+        if self.text() != fitted:
+            super().setText(fitted)
+
+    def _lock_height(self):
+        height = self.reserved_height()
+        if self.minimumHeight() != height or self.maximumHeight() != height:
+            self.setFixedHeight(height)
+
+    def _wrap_width(self) -> int:
+        return max(0, self.contentsRect().width())
+
+    def _wrapped_spans(self, text: str, width: int) -> List[Tuple[int, int]]:
+        layout = QTextLayout(text, self.font())
+        option = QTextOption()
+        option.setWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
+        layout.setTextOption(option)
+        layout.beginLayout()
+        spans: List[Tuple[int, int]] = []
+        while True:
+            line = layout.createLine()
+            if not line.isValid():
+                break
+            line.setLineWidth(float(width))
+            spans.append((line.textStart(), line.textLength()))
+        layout.endLayout()
+        return spans
+
+    def _fitted_text(self) -> str:
+        text = self._full_text
+        width = self._wrap_width()
+        if not text or width < 16:
+            return text
+        spans = self._wrapped_spans(text, width)
+        if len(spans) <= self.LINES:
+            return text
+        third_start = spans[self.LINES - 1][0]
+        prefix = text[:third_start]
+        metrics = QFontMetrics(self.font())
+        tail = metrics.elidedText(text[third_start:].replace("\n", " "), Qt.ElideRight, width)
+        return prefix + tail
 
 
 def _contrast_text(r: int, g: int, b: int) -> str:
@@ -914,10 +997,8 @@ class MainWindow(QMainWindow):
         self.kb_widget.keyHovered.connect(self._on_key_hovered)
         cl.addWidget(self.kb_widget)
 
-        self.key_info_label = QLabel("Hover or select a key to see what it is set to do.")
+        self.key_info_label = KeyReadoutLabel("Hover or select a key to see what it is set to do.")
         self.key_info_label.setObjectName("hint")
-        self.key_info_label.setWordWrap(True)
-        self.key_info_label.setMinimumHeight(32)
         cl.addWidget(self.key_info_label)
 
         # Quick-select groups
@@ -1268,9 +1349,9 @@ class MainWindow(QMainWindow):
         tile = self._inspected_tile()
         if hasattr(self, "key_info_label"):
             if tile is None:
-                self.key_info_label.setText("Hover or select a key to see what it is set to do.")
+                self.key_info_label.set_readout("Hover or select a key to see what it is set to do.")
             else:
-                self.key_info_label.setText(self.describe_tile(tile))
+                self.key_info_label.set_readout(self.describe_tile(tile))
 
     def _on_key_hovered(self, _tile):
         self._refresh_key_readout()
@@ -2076,11 +2157,11 @@ def _self_test_live_preview(win: "MainWindow") -> None:
     if win.kb_widget.code_to_tile[0x16].preview_rgb == other_before:
         raise SystemExit("untouched Aqua key stopped animating after a per-key override")
     win.kb_widget.set_selection({0x1A})
-    if "override on preset" not in win.key_info_label.text().lower():
-        raise SystemExit("override inspector mismatch: %r" % win.key_info_label.text())
+    if "override on preset" not in win.key_info_label.full_text().lower():
+        raise SystemExit("override inspector mismatch: %r" % win.key_info_label.full_text())
     win.kb_widget.set_selection({0x16})
-    if "follows preset" not in win.key_info_label.text().lower():
-        raise SystemExit("preset-following inspector mismatch: %r" % win.key_info_label.text())
+    if "follows preset" not in win.key_info_label.full_text().lower():
+        raise SystemExit("preset-following inspector mismatch: %r" % win.key_info_label.full_text())
 
     win.apply_vendor_preset("disco")
     if win.state.get("preset_overrides"):
@@ -2135,38 +2216,40 @@ def _self_test_key_readout(win: "MainWindow") -> None:
     win.state["power"] = "ff6600"
     win._sync_ui()
     win.kb_widget.set_selection({0x1A})
-    info = win.key_info_label.text()
+    info = win.key_info_label.full_text()
     if "W (0x1a)" not in info or "Static #00d4ff" not in info or "Key brightness 80%" not in info:
         raise SystemExit("static key inspector mismatch: %r" % info)
     w_tile = win.kb_widget.code_to_tile[0x1A]
-    if w_tile.toolTip() != info:
+    if w_tile.toolTip() != info or win.key_info_label.toolTip() != info:
         raise SystemExit("W tooltip does not match inspector: %r vs %r" % (w_tile.toolTip(), info))
 
     win.state["keys"]["26"] = "000000"
     win._sync_ui()
     win.kb_widget.set_selection({0x1A})
-    if "Off" not in win.key_info_label.text():
-        raise SystemExit("off key inspector mismatch: %r" % win.key_info_label.text())
+    if "Off" not in win.key_info_label.full_text():
+        raise SystemExit("off key inspector mismatch: %r" % win.key_info_label.full_text())
 
     win.kb_widget.set_selection({keyboard_layout.POWER_ID})
-    pinfo = win.key_info_label.text()
+    pinfo = win.key_info_label.full_text()
     if "Linked to Logo / Light Bar" not in pinfo or "#ff6600" not in pinfo:
         raise SystemExit("power inspector mismatch: %r" % pinfo)
 
     win.apply_vendor_preset("rainbow-split")
     win.kb_widget.set_selection({0x1A})
-    pinfo = win.key_info_label.text()
+    pinfo = win.key_info_label.full_text()
     if 'Hardware preset "Rainbow Split"' not in pinfo or "live color #" not in pinfo:
         raise SystemExit("preset key inspector mismatch: %r" % pinfo)
     win.advance_preview(0.35)
-    if win.key_info_label.text() == pinfo and "live color #" not in win.key_info_label.text():
+    if win.key_info_label.full_text() == pinfo and "live color #" not in win.key_info_label.full_text():
         raise SystemExit("preset inspector did not stay live")
 
     win.apply_vendor_preset("drain")
     win.kb_widget.set_selection({0x28})
-    dinfo = win.key_info_label.text()
+    dinfo = win.key_info_label.full_text()
     if 'Hardware preset "Drain"' not in dinfo:
         raise SystemExit("drain inspector mismatch: %r" % dinfo)
+
+    _self_test_readout_layout(win)
 
     forbidden = (
         "Stealth" + " A18",
@@ -2199,5 +2282,76 @@ def _self_test_key_readout(win: "MainWindow") -> None:
                 raise SystemExit("GUI still shows %r on %s" % (needle, type(widget).__name__))
 
     win._stop_hardware_preview()
-    print("  per-key readout: decoded presets, static/power inspector, and tooltips ok")
+    print("  per-key readout: decoded presets, static/power inspector, tooltips, and fixed 3-line layout ok")
+
+
+def _self_test_readout_layout(win: "MainWindow") -> None:
+    """The key readout stays three lines tall and does not move neighbouring widgets."""
+    win._stop_hardware_preview()
+    win.tabs.setCurrentIndex(0)
+    win.resize(1120, 875)
+    win.show()
+    QApplication.processEvents()
+
+    label = win.key_info_label
+    expected = label.reserved_height()
+    metrics = QFontMetrics(label.font())
+    margins = label.contentsMargins()
+    formula = metrics.lineSpacing() * 3 + margins.top() + margins.bottom() + label.margin() * 2
+    if expected != formula:
+        raise SystemExit("readout height %d does not match font metrics %d" % (expected, formula))
+    if label.height() != expected or label.minimumHeight() != expected or label.maximumHeight() != expected:
+        raise SystemExit(
+            "readout is not locked to 3 lines: height=%d min=%d max=%d expected=%d"
+            % (label.height(), label.minimumHeight(), label.maximumHeight(), expected)
+        )
+    if label.sizePolicy().verticalPolicy() != QSizePolicy.Fixed:
+        raise SystemExit("readout size policy can still grow or shrink")
+
+    def snapshot():
+        QApplication.processEvents()
+        below = label.parentWidget()
+        return (
+            label.height(),
+            label.y(),
+            win.kb_widget.y(),
+            win.kb_widget.height(),
+            below.height() if below is not None else 0,
+        )
+
+    win.apply_vendor_preset("rainbow-split")
+    win.kb_widget.set_selection(set())
+    win.kb_widget.set_hover_tile(None)
+    win._refresh_key_readout()
+    baseline = snapshot()
+
+    samples = [
+        win.kb_widget.code_to_tile[0x1A],
+        win.kb_widget.code_to_tile[0x29],
+    ]
+    power = next((tile for tile in win.kb_widget.tiles if getattr(tile, "is_power", False)), None)
+    if power is not None:
+        samples.append(power)
+    for tile in samples:
+        win.kb_widget.set_hover_tile(tile)
+        win._refresh_key_readout()
+        now = snapshot()
+        if now != baseline:
+            raise SystemExit("hovering %r moved the preview layout: %r vs %r" % (tile.label_text, now, baseline))
+        if label.toolTip() != label.full_text():
+            raise SystemExit("readout tooltip lost the full key text")
+        shown = label.text()
+        if shown != label.full_text() and not shown.endswith("…") and "…" not in shown:
+            raise SystemExit("long readout was not elided: %r" % shown)
+
+    # Force a readout longer than three lines and confirm the reserved height holds.
+    label.set_readout(("Long key readout wraps across several lines. " * 40).strip())
+    forced = snapshot()
+    if forced[0] != baseline[0] or forced[1] != baseline[1] or forced[2] != baseline[2]:
+        raise SystemExit("a long readout changed the reserved layout: %r vs %r" % (forced, baseline))
+    if label.text() == label.full_text():
+        raise SystemExit("forced long readout was not truncated")
+    if label.toolTip() != label.full_text():
+        raise SystemExit("truncated readout tooltip is not the full text")
+    win.hide()
 
