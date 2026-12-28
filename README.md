@@ -172,7 +172,7 @@ MSI RGB Control builds on earlier Linux work for MSI keyboards. Thanks to:
 - **fenyx** for **[msi-lightbar-linux](https://github.com/fenyxsomnia/msi-lightbar-linux)** (MIT). The `0x0e` matrix protocol, profiles, and logo/light-bar handling come from that project. The license is preserved in [`vendor/LICENSE.msi-lightbar`](vendor/LICENSE.msi-lightbar).
 - **Gibtnix** and contributors for [MSIKLM](https://github.com/Gibtnix/MSIKLM) (GPL-3.0), who pioneered Linux MSI keyboard RGB control and inspired the ecosystem this project builds upon.
 - **PySide6 / Qt 6** (LGPL-3.0) for the graphical interface, and **hidapi** for talking to the HID controller.
-- **Grok
+- **Grok**
 
 This GUI project itself is licensed under the **MIT License**. See [`LICENSE`](LICENSE).
 
