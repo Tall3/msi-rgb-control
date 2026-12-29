@@ -1,6 +1,6 @@
 # MSI RGB Control
 
-Graphical Linux tool for controlling RGB lighting on MSI laptops that use the SteelSeries KLC controller (`1038:1122`). The application window title is **MSI RGB Control v2.12**, the top bar shows a **v2.12** badge, and this repository ships version **2.12**. The GUI is in English. It is built with PySide6 / Qt 6 and runs on both Wayland and X11.
+Graphical Linux tool for controlling RGB lighting on MSI laptops that use the SteelSeries KLC controller (`1038:1122`). The GUI is in English. It is built with PySide6 / Qt 6 and runs on both Wayland and X11.
 
 You can colour each key individually, set brightness per key, control the lid logo and the front light bar, save favourites, and apply built-in profiles — without `sudo` once the udev rule is in place.
 
