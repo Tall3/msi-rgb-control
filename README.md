@@ -1,8 +1,8 @@
 # MSI RGB Control
 
-Graphical Linux tool for controlling RGB lighting on MSI laptops that use the SteelSeries KLC controller (`1038:1122`). The GUI is in English. It is built with PySide6 / Qt 6 and runs on both Wayland and X11.
+Graphical Linux tool for controlling RGB lighting on MSI laptops that use a SteelSeries KLC controller. The default controller ID is `1038:1122`. The GUI is in English. It is built with PySide6 / Qt 6 and runs on both Wayland and X11. This repository ships version **2.13**.
 
-You can colour each key individually, set brightness per key, control the lid logo and the front light bar, save favourites, and apply built-in profiles — without `sudo` once the udev rule is in place.
+You can colour each key individually, set brightness per key, control the lid logo and the front light bar, save favourites, and apply built-in profiles — without `sudo` once the udev rule is in place. If your laptop uses a different KLC-compatible ID, the same app can use that ID.
 
 ![Per-key tab](docs/screenshots/per-key.png)
 
@@ -20,7 +20,7 @@ You can colour each key individually, set brightness per key, control the lid lo
 
 MSI RGB Control keeps the keyboard, lid logo, front light bar, and power button (`⏻`) in one shared state. Changes are sent as targeted HID writes to the controller, so you can adjust one zone without overwriting the others.
 
-On startup the app loads the last saved state from `~/.config/msi-rgb-control/` and shows whether the controller is reachable. The top bar has global brightness (0–100 %), the **Apply immediately** checkbox, **Send all**, and **All off**. Three tabs cover everyday use:
+On startup the app loads the last saved state from `~/.config/msi-rgb-control/` and shows whether the controller is reachable. The top bar shows the active controller ID, global brightness (0–100 %), the **Apply immediately** checkbox, **Send all**, **All off**, and **Controller…**. Three tabs cover everyday use:
 
 1. **Per Key** — click, drag, or paint on the keyboard map.
 2. **Logo, Light Bar & Profiles** — chassis lighting and ready-made presets.
@@ -42,55 +42,63 @@ This project is unofficial and is not affiliated with MSI or SteelSeries.
   - 8 `msi-perkeyrgb` SteelSeries hardware presets: Default, Aqua, Chakra, Disco, Drain, Freeway, Rainbow split, and Roulette. They send the keyboard’s built-in modes straight to the controller.
 - **Live animated keyboard preview for hardware presets.** When a SteelSeries preset is active, Tab 1 shows a smooth live preview of that animation on the keyboard map. The preview is decoded from the real HID preset packets, so each key follows its own effect slot, colour stops, wave timing, and static/off assignment. Default’s wave starts at the centre and travels outward. Rainbow split’s preview travels outward from the centre to both sides. Animated previews follow the packet tick timing (10 ms per tick); Disco runs at half that packet clock, and Aqua runs slightly slower than the 10 ms tick. Drain previews, and applies, its wave on every key. Hover or select a key to read what it is set to do in the readout under the keyboard. Colouring, painting, or turning off individual keys while a preset is active overrides only those keys; the others keep animating, and the readout says whether a key follows the preset or has its own override. The firmware keeps running the effect on the laptop. The 11 `msi-lightbar` profiles, including Rainbow, stay static on both the hardware and the preview.
 - **Per-key inspector.** Under the keyboard map, a compact readout updates as you hover or select a key. The readout keeps a fixed height of three text lines, so the layout does not shift when the text wraps. Longer text is shortened in that area. Keys in the preview do not show a separate hover tooltip. In static mode it shows the key’s colour, per-key brightness, and global brightness. `⏻` reports whether it is linked to the logo / light bar or mapped to its own KLC codes.
+- **Configurable controller ID.** The default is `1038:1122`. **Controller…** lists detected SteelSeries devices and can show every hidraw device. You can pick one or type `VVVV:PPPP`. The choice is saved in `state.json`. The status badge shows the active ID. A command-line flag and an environment variable can override the saved value for one run.
 - **Wayland and X11 support.** Qt 6 / PySide6 with the Fusion style. The window opens large enough for the content (at least about 1120×875) and scrolls if the screen is smaller.
 - **Unified state and targeted `0x0e` matrix writes.** Everything is stored under `~/.config/msi-rgb-control/` (`state.json`, `favorites.json`, `led_map.json`). Writes use packet sizes that avoid the firmware region IDs `0x0b`, `0x18`, `0x24`, and `0x2a`, so changing the logo or light bar does not overwrite the keyboard, and a key change sends only the keys that changed.
 
 ## Hardware requirements
 
-- MSI laptop with the SteelSeries KLC USB HID controller **`1038:1122`**.
+- MSI laptop with a SteelSeries KLC USB HID controller. The usual ID is **`1038:1122`**. Another KLC-compatible ID can be used; see Quick setup below.
 - Tested on **MSI Stealth A18 AI+ A3HWHG** running **CachyOS** with **KDE Plasma 6** on **Wayland**.
-- Linux with `hidraw` support. Confirm the device appears in `lsusb` as `1038:1122`.
+- Linux with `hidraw` support.
 
-Other MSI models with the same USB ID may work, but the keyboard map and LED codes are built for the MSI Stealth. Run the LED mapper on the machine you actually use. A different controller ID can be selected; see [Using a different controller / USB ID](#using-a-different-controller--usb-id).
+The keyboard map and LED codes are built for the MSI Stealth. Other MSI models with a KLC controller may work, but run the LED mapper on the machine you actually use. A different USB ID may use a different protocol or LED map. Only KLC-compatible controllers work. Older MSI/SteelSeries Engine boards, for example **`1770:ff00`**, use a different protocol and are not supported.
 
 ## Installation guide
 
-### Step 1: Grant write access without `sudo` (udev rule)
+### Quick setup on your laptop
 
-By default only root can write to `/dev/hidraw*`. Copy the included rule and reload udev:
+Follow these steps in order. You do not need to clone the repository to run the prebuilt AppImage.
+
+#### Step 1: Find your USB ID
 
 ```bash
-sudo cp udev/99-msi-rgb-control.rules /etc/udev/rules.d/
+lsusb | grep -i steelseries
+```
+
+Example output:
+
+```
+Bus 001 Device 003: ID 1038:1122 SteelSeries ApS SteelSeries KLC
+```
+
+In `1038:1122`, **`1038` is the vendor** and **`1122` is the product**. Write both down. If your line shows a different pair, use that pair in the later steps.
+
+If `lsusb` is missing, install the `usbutils` package, then run the command again. You can also read the hidraw nodes:
+
+```bash
+ls /sys/class/hidraw/*/device/uevent
+grep -H -e HID_ID -e HID_NAME /sys/class/hidraw/hidraw*/device/uevent
+```
+
+`HID_ID` looks like `0003:00001038:00001122`. The last two fields are the vendor and product. `HID_NAME` is the product name.
+
+#### Step 2: Create the udev rule with your ID
+
+By default only root can write to `/dev/hidraw*`. This rule lets your logged-in user open the controller. Replace `1038` and `1122` with the vendor and product from step 1:
+
+```bash
+VENDOR=1038
+PRODUCT=1122
+echo "SUBSYSTEM==\"hidraw\", ATTRS{idVendor}==\"$VENDOR\", ATTRS{idProduct}==\"$PRODUCT\", MODE=\"0660\", TAG+=\"uaccess\"" | sudo tee /etc/udev/rules.d/99-msi-rgb-control.rules
 sudo udevadm control --reload-rules && sudo udevadm trigger
 ```
 
-If the controller was already connected, unplug and reconnect it, or log out and back in so the active session receives `uaccess`. After that a normal user can open the HID node without `sudo`. The app shows **Controller 1038:1122 ready** when permissions are correct.
+If the controller was already connected, unplug and reconnect it, or log out and back in so the active session receives `uaccess`. After that a normal user can open the HID node without `sudo`.
 
-If you use a different controller ID, edit `idVendor` and `idProduct` in the rule to match that device before reloading udev. The rule in `udev/99-msi-rgb-control.rules` is:
+`TAG+="uaccess"` works on distributions that use systemd-logind, for example CachyOS, Fedora, and most modern desktops. Other permission styles are in [Other udev permission options](#other-udev-permission-options).
 
-```
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="1122", MODE="0660", TAG+="uaccess"
-```
-
-`TAG+="uaccess"` grants access to the logged-in user on distributions that use systemd-logind (for example CachyOS, Fedora, and most modern desktops). If your distribution does not use `uaccess`, use one of these alternatives:
-
-```
-# World-writable access for local users (simpler, less strict):
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="1122", MODE="0666"
-
-# Or restrict access to the plugdev group (add your user to the group afterwards):
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="1122", MODE="0660", GROUP="plugdev"
-```
-
-Reload udev the same way after changing the rule. With `GROUP="plugdev"`:
-
-```bash
-sudo usermod -aG plugdev "$USER"
-```
-
-Then log out and back in.
-
-### Step 2A: Run a prebuilt AppImage
+#### Step 3: Download and run the AppImage
 
 Download `MSI-RGB-Control.AppImage` from the [GitHub Releases](https://github.com/Tall3/msi-rgb-control/releases) page, then:
 
@@ -105,25 +113,90 @@ AppImage needs FUSE 2. On Debian/Ubuntu the package is `libfuse2`. On Arch/Cachy
 ./MSI-RGB-Control.AppImage --appimage-extract-and-run
 ```
 
-Application-menu shortcut for KDE Plasma and other desktops that read `.desktop` files. Replace the path with the directory that holds the AppImage:
+#### Step 4: Tell the app your ID if it is not `1038:1122`
+
+The default ID is `1038:1122`. If step 1 showed that ID, you can skip this step. Otherwise use one of these:
+
+- Click **Controller…**, pick the device from the list or type `VVVV:PPPP`, then **Save and reconnect**. The choice is saved automatically in `~/.config/msi-rgb-control/state.json`.
+- Run once with the ID:
 
 ```bash
-mkdir -p ~/.local/share/applications
-cat > ~/.local/share/applications/msi-rgb-control.desktop <<'EOF'
-[Desktop Entry]
-Type=Application
-Name=MSI RGB Control
-Comment=Control RGB lighting on the MSI laptop
-Exec=/path/to/MSI-RGB-Control.AppImage
-Icon=msi-rgb-control
-Terminal=false
-Categories=Settings;HardwareSettings;
-EOF
+./MSI-RGB-Control.AppImage --usb-id VVVV:PPPP
 ```
 
-On KDE you can also right-click the AppImage and add it to the application menu. The icon file `msi-rgb-control.svg` is in the source tree if you want `Icon=` to point at an absolute path.
+- Or set the environment variable for that launch. In bash:
 
-### Step 2B: Build the AppImage yourself from source
+```bash
+MSI_RGB_USB_ID=VVVV:PPPP ./MSI-RGB-Control.AppImage
+```
+
+In fish:
+
+```fish
+set -x MSI_RGB_USB_ID VVVV:PPPP
+./MSI-RGB-Control.AppImage
+```
+
+or, without changing the shell environment:
+
+```fish
+env MSI_RGB_USB_ID=VVVV:PPPP ./MSI-RGB-Control.AppImage
+```
+
+If more than one of these is set, the app uses `--usb-id`, then `MSI_RGB_USB_ID`, then the saved `usb_id` in `state.json`, then `1038:1122`. Old `state.json` files without a `usb_id` field still load and keep the default.
+
+The udev rule from step 2 must use the same vendor and product as the app.
+
+#### Step 5: Check that it works
+
+The top bar should show a green **Controller VVVV:PPPP ready** badge, with your vendor and product.
+
+- **Permission denied**, or the badge says there is no write permission: the udev rule is missing, still has the wrong ID, or the session has not picked it up. Repeat step 2, then replug the controller or log out and back in.
+- **Device not found**: the app is looking for a different ID than the one in step 1. Set the ID with **Controller…**, `--usb-id`, or `MSI_RGB_USB_ID`.
+- **Colours light the wrong keys**, or the logo, light bar, or power button does not match: run the LED mapper on **Logo, Light Bar & Profiles**. The key map and LED codes are built for the MSI Stealth.
+- **The ID is `1770:ff00`**, or the laptop is an older MSI/SteelSeries Engine board: that protocol is not supported.
+
+### Other udev permission options
+
+The included file `udev/99-msi-rgb-control.rules` uses the default ID:
+
+```
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="1122", MODE="0660", TAG+="uaccess"
+```
+
+If you cloned the repository and your ID is `1038:1122`, you can install that file instead of the command in step 2:
+
+```bash
+sudo cp udev/99-msi-rgb-control.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+
+<details>
+<summary>If your distribution does not use uaccess</summary>
+
+Replace `VVVV` and `PPPP` with your vendor and product.
+
+World-writable access for local users (simpler, less strict):
+
+```
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="VVVV", ATTRS{idProduct}=="PPPP", MODE="0666"
+```
+
+Or restrict access to the `plugdev` group:
+
+```
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="VVVV", ATTRS{idProduct}=="PPPP", MODE="0660", GROUP="plugdev"
+```
+
+```bash
+sudo usermod -aG plugdev "$USER"
+```
+
+Reload udev the same way as in step 2, then log out and back in.
+
+</details>
+
+### Build the AppImage from source
 
 Clone the repository and run the build script:
 
@@ -154,9 +227,9 @@ chmod +x tools/appimagetool
 ./build-appimage.sh
 ```
 
-The result is `MSI-RGB-Control.AppImage` in the project root. Start it as in step 2A.
+The result is `MSI-RGB-Control.AppImage` in the project root. Start it as in step 3.
 
-You can also run the source tree directly, with the same udev rule:
+You can also run the source tree directly, after the udev rule from step 2:
 
 ```bash
 python3 -m venv .venv
@@ -165,46 +238,7 @@ python3 -m venv .venv
 .venv/bin/python main.py
 ```
 
-`python3 main.py --dry-run` starts the GUI without writing to the hardware. `python3 main.py --self-test` dry-runs key, logo, light-bar, and preset writes, and checks the live hardware-preset preview and per-key readout. `python3 main.py --version` prints `MSI RGB Control 2.13`. `python3 main.py --usb-id 1038:1122` selects the controller for that run.
-
-## Using a different controller / USB ID
-
-The default controller is the SteelSeries KLC device **`1038:1122`**. Existing setups keep that ID. Old `state.json` files without a `usb_id` field still load.
-
-A different USB ID may use a different protocol or LED map. Only KLC-compatible controllers will work. Older MSI keyboards, for example MSI/SteelSeries Engine boards that enumerate as **`1770:ff00`**, use a different protocol and are not supported.
-
-Find the ID:
-
-```bash
-lsusb
-# Look for a SteelSeries entry, vendor 1038, for example:
-# Bus 003 Device 005: ID 1038:1122 SteelSeries ApS ...
-
-# Or list the hidraw nodes and read each uevent:
-ls /sys/class/hidraw/*/device/uevent
-grep -H -e HID_ID -e HID_NAME /sys/class/hidraw/hidraw*/device/uevent
-# HID_ID looks like 0003:00001038:00001122
-# HID_NAME is the product name
-```
-
-Set the ID, with this precedence: `--usb-id`, then `MSI_RGB_USB_ID`, then the saved `usb_id` in `~/.config/msi-rgb-control/state.json`, then the default `1038:1122`.
-
-- GUI: click **Controller…**, pick a detected SteelSeries device or type `VVVV:PPPP`, then **Save and reconnect**. The status badge shows the active ID.
-- CLI: `./MSI-RGB-Control.AppImage --usb-id 1038:1122`
-- Environment: `MSI_RGB_USB_ID=1038:1122 ./MSI-RGB-Control.AppImage`
-
-The udev rule must use the same vendor and product. Replace the placeholders, install the rule, reload udev, then replug the controller or log out and back in:
-
-```
-SUBSYSTEM=="hidraw", ATTRS{idVendor}=="VVVV", ATTRS{idProduct}=="PPPP", MODE="0660", TAG+="uaccess"
-```
-
-```bash
-sudo cp udev/99-msi-rgb-control.rules /etc/udev/rules.d/
-sudo udevadm control --reload-rules && sudo udevadm trigger
-```
-
-The per-key layout and LED codes are built for the MSI Stealth. After changing the controller, run the LED mapper for the logo, light bar, and power button.
+`python3 main.py --dry-run` starts the GUI without writing to the hardware. `python3 main.py --self-test` dry-runs key, logo, light-bar, and preset writes, and checks the live hardware-preset preview and per-key readout. `python3 main.py --version` prints `MSI RGB Control 2.13`. `python3 main.py --usb-id VVVV:PPPP` selects the controller for that run.
 
 ## Credits & licenses
 
