@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import random
 import sys
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
@@ -50,6 +51,8 @@ PREVIEW_RATE = {
     "disco": 0.50,
     "aqua": 0.88,
 }
+# Chosen once per process so Disco preview hues stay fixed for that session.
+_DISCO_SESSION_SEED = random.SystemRandom().randrange(1, 1 << 30)
 WAVE_X_MAX = 0x105C
 WAVE_Y_MAX = 0x040D
 MODE_EFFECT = 0
@@ -283,6 +286,18 @@ def _keyboard_center_x() -> float:
     return (keyboard_layout.MAIN_W * 0.5) / keyboard_layout.TOTAL_W
 
 
+def _disco_phase_ticks(code: int, total: int) -> float:
+    """Per-key colour offset for the Disco preview.
+
+    The decoded packet paints one short wave across the keyboard. The preview
+    shifts each key to its own point in that colour loop so neighbouring keys
+    do not share the same hue. The offset is seeded once per session.
+    """
+    span = float(max(int(total), 1))
+    rng = random.Random(_DISCO_SESSION_SEED ^ (int(code) * 0x9E3779B1))
+    return rng.random() * span
+
+
 def _wave_delay_ticks(effect: Effect, code: int, preset_name: str = "") -> float:
     if effect.empty or not effect.has_wave:
         return 0.0
@@ -356,6 +371,8 @@ def color_for_binding(scene: PresetScene, binding: KeyBinding, t: float) -> RGB:
             return (0, 0, 0)
         rate = PREVIEW_RATE.get(scene.name, 1.0)
         ticks = ((t * rate) / TIME_UNIT) - _wave_delay_ticks(effect, binding.code, scene.name)
+        if scene.name == "disco":
+            ticks += _disco_phase_ticks(binding.code, effect.total)
         return _effect_color(effect, ticks)
     return binding.base
 

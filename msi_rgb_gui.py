@@ -2541,6 +2541,18 @@ def _self_test_key_readout(win: "MainWindow") -> None:
     aqua_period = preset_preview.preset_period_seconds("aqua")
     if disco_period < 3.5:
         raise SystemExit("disco preview was not slowed: period %.2fs" % disco_period)
+    disco_now = preset_preview.frame_for_preset("disco", 0.35)
+    disco_again = preset_preview.frame_for_preset("disco", 0.35)
+    if disco_again != disco_now:
+        raise SystemExit("disco preview colours changed within the same session")
+    disco_later = preset_preview.frame_for_preset("disco", 0.70)
+    if disco_later == disco_now:
+        raise SystemExit("disco preview did not keep animating")
+    if disco_now.get(0x04) == disco_now.get(0x16) == disco_now.get(0x07):
+        raise SystemExit("disco preview colours are still uniform across neighbouring keys")
+    rainbow_now = preset_preview.frame_for_preset("rainbow-split", 0.0)
+    if rainbow_now.get(0x0B) != rainbow_now.get(0x11):
+        raise SystemExit("rainbow split preview colours changed")
     if aqua_period < 3.6:
         raise SystemExit("aqua preview was not slowed slightly: period %.2fs" % aqua_period)
 
