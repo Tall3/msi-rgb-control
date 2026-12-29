@@ -51,7 +51,7 @@ This project is unofficial and is not affiliated with MSI or SteelSeries.
 - Tested on **MSI Stealth A18 AI+ A3HWHG** running **CachyOS** with **KDE Plasma 6** on **Wayland**.
 - Linux with `hidraw` support. Confirm the device appears in `lsusb` as `1038:1122`.
 
-Other MSI models with the same USB ID may work, but the keyboard map and LED codes are built for the MSI Stealth. Run the LED mapper on the machine you actually use.
+Other MSI models with the same USB ID may work, but the keyboard map and LED codes are built for the MSI Stealth. Run the LED mapper on the machine you actually use. A different controller ID can be selected; see [Using a different controller / USB ID](#using-a-different-controller--usb-id).
 
 ## Installation guide
 
@@ -66,7 +66,7 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 
 If the controller was already connected, unplug and reconnect it, or log out and back in so the active session receives `uaccess`. After that a normal user can open the HID node without `sudo`. The app shows **Controller 1038:1122 ready** when permissions are correct.
 
-The rule in `udev/99-msi-rgb-control.rules` is:
+If you use a different controller ID, edit `idVendor` and `idProduct` in the rule to match that device before reloading udev. The rule in `udev/99-msi-rgb-control.rules` is:
 
 ```
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="1122", MODE="0660", TAG+="uaccess"
@@ -165,7 +165,46 @@ python3 -m venv .venv
 .venv/bin/python main.py
 ```
 
-`python3 main.py --dry-run` starts the GUI without writing to the hardware. `python3 main.py --self-test` dry-runs key, logo, light-bar, and preset writes, and checks the live hardware-preset preview and per-key readout. `python3 main.py --version` prints `MSI RGB Control 2.12`.
+`python3 main.py --dry-run` starts the GUI without writing to the hardware. `python3 main.py --self-test` dry-runs key, logo, light-bar, and preset writes, and checks the live hardware-preset preview and per-key readout. `python3 main.py --version` prints `MSI RGB Control 2.13`. `python3 main.py --usb-id 1038:1122` selects the controller for that run.
+
+## Using a different controller / USB ID
+
+The default controller is the SteelSeries KLC device **`1038:1122`**. Existing setups keep that ID. Old `state.json` files without a `usb_id` field still load.
+
+A different USB ID may use a different protocol or LED map. Only KLC-compatible controllers will work. Older MSI keyboards, for example MSI/SteelSeries Engine boards that enumerate as **`1770:ff00`**, use a different protocol and are not supported.
+
+Find the ID:
+
+```bash
+lsusb
+# Look for a SteelSeries entry, vendor 1038, for example:
+# Bus 003 Device 005: ID 1038:1122 SteelSeries ApS ...
+
+# Or list the hidraw nodes and read each uevent:
+ls /sys/class/hidraw/*/device/uevent
+grep -H -e HID_ID -e HID_NAME /sys/class/hidraw/hidraw*/device/uevent
+# HID_ID looks like 0003:00001038:00001122
+# HID_NAME is the product name
+```
+
+Set the ID, with this precedence: `--usb-id`, then `MSI_RGB_USB_ID`, then the saved `usb_id` in `~/.config/msi-rgb-control/state.json`, then the default `1038:1122`.
+
+- GUI: click **Controller…**, pick a detected SteelSeries device or type `VVVV:PPPP`, then **Save and reconnect**. The status badge shows the active ID.
+- CLI: `./MSI-RGB-Control.AppImage --usb-id 1038:1122`
+- Environment: `MSI_RGB_USB_ID=1038:1122 ./MSI-RGB-Control.AppImage`
+
+The udev rule must use the same vendor and product. Replace the placeholders, install the rule, reload udev, then replug the controller or log out and back in:
+
+```
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="VVVV", ATTRS{idProduct}=="PPPP", MODE="0660", TAG+="uaccess"
+```
+
+```bash
+sudo cp udev/99-msi-rgb-control.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+
+The per-key layout and LED codes are built for the MSI Stealth. After changing the controller, run the LED mapper for the logo, light bar, and power button.
 
 ## Credits & licenses
 

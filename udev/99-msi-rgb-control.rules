@@ -1,3 +1,8 @@
-# MSI RGB-styrning: ge den inloggade användaren skrivåtkomst till
-# SteelSeries KLC USB HID-kontrollern (1038:1122) utan sudo.
+# MSI RGB Control: grant the logged-in user write access to the
+# SteelSeries KLC USB HID controller (1038:1122) without sudo.
+# If you use a different controller ID, replace 1038 and 1122 with that
+# device's idVendor and idProduct, for example:
+# SUBSYSTEM=="hidraw", ATTRS{idVendor}=="VVVV", ATTRS{idProduct}=="PPPP", MODE="0660", TAG+="uaccess"
+# A different ID may use a different protocol or LED map. Only KLC-compatible
+# controllers work. Older MSI/SteelSeries Engine boards such as 1770:ff00 are not supported.
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1038", ATTRS{idProduct}=="1122", MODE="0660", TAG+="uaccess"
