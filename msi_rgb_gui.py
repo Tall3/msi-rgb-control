@@ -1,4 +1,4 @@
-"""MSI RGB Control v2.12 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
+"""MSI RGB Control v2.13 - English GUI (PySide6) with per-key, logo, light bar & profiles."""
 from __future__ import annotations
 
 import os
@@ -524,9 +524,9 @@ class LedMapperDialog(QDialog):
         lay.setSpacing(12)
 
         intro = QLabel(
-            "On this SteelSeries KLC controller (1038:1122), the logo, light bar, and "
+            "On this SteelSeries KLC controller (%s), the logo, light bar, and "
             "power button sit among %d shared LED codes in the same matrix. Quick search finds the right code(s) "
-            "in about 7 clicks without touching the keyboard." % len(self.all_codes)
+            "in about 7 clicks without touching the keyboard." % (backend.USB_ID_TEXT, len(self.all_codes))
         )
         intro.setWordWrap(True)
         intro.setObjectName("hint")
@@ -824,6 +824,93 @@ class ZoneColorCard(QFrame):
         self._set_and_emit(hx)
 
 
+class ControllerDialog(QDialog):
+    """Pick a detected HID controller or type a custom USB ID."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Controller")
+        self.setMinimumWidth(560)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(18, 16, 18, 16)
+        lay.setSpacing(10)
+
+        warn = QLabel(
+            "The default controller is 1038:1122. A different USB ID may use a different "
+            "protocol or LED map. Only KLC-compatible controllers will work. After changing "
+            "the ID, update the udev rule to the same idVendor and idProduct."
+        )
+        warn.setWordWrap(True)
+        warn.setObjectName("hint")
+        lay.addWidget(warn)
+
+        source = backend.usb_id_source()
+        active = QLabel("Active controller: %s (%s)" % (backend.USB_ID_TEXT, source))
+        lay.addWidget(active)
+
+        self.show_all = QCheckBox("Show all hidraw devices")
+        self.show_all.toggled.connect(self._reload_devices)
+        lay.addWidget(self.show_all)
+
+        self.device_list = QListWidget()
+        self.device_list.itemClicked.connect(self._pick_device)
+        lay.addWidget(self.device_list, 1)
+
+        row = QHBoxLayout()
+        row.addWidget(QLabel("USB ID:"))
+        self.id_edit = QLineEdit(backend.USB_ID_TEXT)
+        self.id_edit.setPlaceholderText("1038:1122")
+        self.id_edit.setMaxLength(9)
+        row.addWidget(self.id_edit, 1)
+        lay.addLayout(row)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        save = QPushButton("Save and reconnect")
+        save.setObjectName("primary")
+        save.clicked.connect(self._accept_if_valid)
+        buttons.addWidget(cancel)
+        buttons.addWidget(save)
+        lay.addLayout(buttons)
+        self._reload_devices()
+
+    def selected_usb_id(self) -> str:
+        return self.id_edit.text().strip().lower()
+
+    def _reload_devices(self):
+        self.device_list.clear()
+        devices = backend.list_hidraw_devices()
+        if not self.show_all.isChecked():
+            devices = [item for item in devices if item["steelseries"]]
+        if not devices:
+            self.device_list.addItem("No matching HID devices detected")
+            return
+        for item in devices:
+            label = "%s  %s  %s" % (item["usb_id"], item["name"], item["node"])
+            row = QListWidgetItem(label)
+            row.setData(Qt.UserRole, item["usb_id"])
+            self.device_list.addItem(row)
+
+    def _pick_device(self, item: QListWidgetItem):
+        usb_id = item.data(Qt.UserRole)
+        if usb_id:
+            self.id_edit.setText(str(usb_id))
+
+    def _accept_if_valid(self):
+        try:
+            backend.parse_usb_id(self.selected_usb_id())
+        except backend.RGBError as e:
+            self.id_edit.setFocus()
+            self.id_edit.selectAll()
+            parent = self.parent()
+            if isinstance(parent, MainWindow):
+                parent.set_status(str(e), error=True)
+            return
+        self.accept()
+
+
 # ============================================================ Main Window
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -912,15 +999,20 @@ class MainWindow(QMainWindow):
         titles.setSpacing(2)
         t = QLabel("MSI RGB Control")
         t.setObjectName("title")
-        s = QLabel("Keyboard · Controller %s" % backend.USB_ID_TEXT)
-        s.setObjectName("subtitle")
+        self.subtitle_label = QLabel("Keyboard · Controller %s" % backend.USB_ID_TEXT)
+        self.subtitle_label.setObjectName("subtitle")
         titles.addWidget(t)
-        titles.addWidget(s)
+        titles.addWidget(self.subtitle_label)
         head.addLayout(titles)
         head.addStretch()
         self.device_badge = QLabel("")
         self.device_badge.setObjectName("hint")
         head.addWidget(self.device_badge, alignment=Qt.AlignRight | Qt.AlignVCenter)
+        self.controller_btn = QPushButton("Controller…")
+        self.controller_btn.setToolTip("Choose the USB controller ID")
+        self.controller_btn.clicked.connect(self.open_controller_dialog)
+        head.addSpacing(8)
+        head.addWidget(self.controller_btn, alignment=Qt.AlignRight | Qt.AlignVCenter)
         self.version_badge = QLabel("v%s" % APP_VERSION)
         self.version_badge.setObjectName("versionBadge")
         self.version_badge.setToolTip("MSI RGB Control %s" % APP_VERSION)
@@ -1285,6 +1377,23 @@ class MainWindow(QMainWindow):
     def set_status(self, text: str, error: bool = False):
         self.status_label.setText(text)
         self.status_label.setStyleSheet("color: %s;" % ("#ff8a96" if error else "#b8bdca"))
+
+    def open_controller_dialog(self):
+        dlg = ControllerDialog(self)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        chosen = dlg.selected_usb_id()
+        try:
+            backend.parse_usb_id(chosen)
+        except backend.RGBError as e:
+            self.set_status(str(e), error=True)
+            return
+        self.state["usb_id"] = chosen
+        backend.apply_usb_id(chosen, "config")
+        self._persist()
+        self.subtitle_label.setText("Keyboard · Controller %s" % backend.USB_ID_TEXT)
+        self._show_device_status()
+        self.set_status("Controller set to %s. Reconnected." % backend.USB_ID_TEXT)
 
     def _show_device_status(self):
         st = backend.device_status()
@@ -1860,6 +1969,7 @@ class MainWindow(QMainWindow):
         if not ok or not name:
             return
         entry = backend.normalize_state(self.state)
+        entry.pop("usb_id", None)
         entry["name"] = name
         self.favorites = [f for f in self.favorites if f.get("name") != name] + [entry]
         try:
@@ -1884,7 +1994,12 @@ class MainWindow(QMainWindow):
         self._preview_timer.stop()
         self.active_vendor_preset = None
         self.kb_widget.clear_preview()
+        saved_usb = self.state.get("usb_id")
         self.state = backend.normalize_state(fav)
+        if saved_usb:
+            self.state["usb_id"] = saved_usb
+        elif "usb_id" in self.state:
+            self.state.pop("usb_id", None)
         self.bright_slider.blockSignals(True)
         self.bright_slider.setValue(self.state["brightness"])
         self.bright_slider.blockSignals(False)
@@ -2056,15 +2171,80 @@ class MainWindow(QMainWindow):
                 self._preview_timer.start()
 
 
+def _cli_usb_id(argv: List[str]) -> Optional[str]:
+    if "--usb-id" in argv:
+        index = argv.index("--usb-id")
+        if index + 1 >= len(argv) or argv[index + 1].startswith("-"):
+            raise SystemExit("Error: --usb-id needs a value like 1038:1122")
+        return argv[index + 1]
+    for arg in argv:
+        if arg.startswith("--usb-id="):
+            return arg.split("=", 1)[1]
+    return None
+
+
+def _qt_argv(argv: List[str]) -> List[str]:
+    skip = {"--self-test", "--dry-run", "--usb-id"}
+    out = []
+    skip_next = False
+    for arg in argv:
+        if skip_next:
+            skip_next = False
+            continue
+        if arg == "--usb-id":
+            skip_next = True
+            continue
+        if arg in skip or arg.startswith("--usb-id="):
+            continue
+        out.append(arg)
+    return out
+
+
+def _self_test_usb_id() -> None:
+    """USB ID parsing, precedence, and old state files."""
+    if backend.parse_usb_id("1038:1122") != (0x1038, 0x1122):
+        raise SystemExit("default USB ID did not parse")
+    if backend.parse_usb_id("1038:ABCD") != (0x1038, 0xABCD):
+        raise SystemExit("hex USB ID did not parse")
+    for bad in ("", "1038", "1038-1122", "10381122", "xyz:1122", "1038:112"):
+        try:
+            backend.parse_usb_id(bad)
+        except backend.RGBError:
+            continue
+        raise SystemExit("invalid USB ID was accepted: %r" % bad)
+
+    chosen, source = backend.resolve_usb_id()
+    if (chosen, source) != ("1038:1122", "default"):
+        raise SystemExit("missing USB ID sources must fall back to 1038:1122")
+    chosen, source = backend.resolve_usb_id(saved="1038:1167")
+    if (chosen, source) != ("1038:1167", "config"):
+        raise SystemExit("saved USB ID was not used")
+    chosen, source = backend.resolve_usb_id(env="1038:1161", saved="1038:1167")
+    if (chosen, source) != ("1038:1161", "env"):
+        raise SystemExit("environment USB ID did not override the saved setting")
+    chosen, source = backend.resolve_usb_id(cli="1038:1122", env="1038:1161", saved="1038:1167")
+    if (chosen, source) != ("1038:1122", "cli"):
+        raise SystemExit("CLI USB ID did not take precedence")
+
+    old = backend.normalize_state({"keys": {"26": "112233"}, "brightness": 70})
+    if "usb_id" in old:
+        raise SystemExit("old state files must load without a saved USB ID")
+    kept = backend.normalize_state({"keys": {"26": "112233"}, "usb_id": "1038:1167"})
+    if kept.get("usb_id") != "1038:1167":
+        raise SystemExit("saved USB ID was dropped from state")
+    print("  usb id: parsing, precedence, and old state files ok")
+
+
 def main(argv=None) -> int:
     argv = list(sys.argv if argv is None else argv)
     if "--help" in argv or "-h" in argv:
         print(
             (
                 "MSI RGB Control v%s - GUI for per-key RGB, logo, and light bar on MSI laptops.\n"
-                "Usage: MSI-RGB-Control.AppImage [--help] [--version] [--self-test] [--dry-run]\n"
+                "Usage: MSI-RGB-Control.AppImage [--help] [--version] [--self-test] [--dry-run] [--usb-id VVVV:PPPP]\n"
                 "  --self-test   check that the interface and backend can load, then exit\n"
-                "  --dry-run     show what would be sent without touching the hardware"
+                "  --dry-run     show what would be sent without touching the hardware\n"
+                "  --usb-id      controller USB ID, overriding MSI_RGB_USB_ID and the saved setting"
             )
             % APP_VERSION
         )
@@ -2076,7 +2256,14 @@ def main(argv=None) -> int:
     if "--dry-run" in argv:
         os.environ["MSI_LIGHTBAR_DRYRUN"] = "1"
 
-    app = QApplication([a for a in argv if a not in ("--self-test", "--dry-run")])
+    cli_usb_id = _cli_usb_id(argv)
+    try:
+        backend.configure_usb_id(cli_usb_id)
+    except backend.RGBError as e:
+        print("Error: %s" % e, file=sys.stderr)
+        return 2
+
+    app = QApplication(_qt_argv(argv))
     app.setApplicationName("MSI RGB Control")
     app.setDesktopFileName("msi-rgb-control")
     app.setStyle("Fusion")
@@ -2085,6 +2272,7 @@ def main(argv=None) -> int:
 
     if "--self-test" in argv:
         win.ensurePolished()
+        _self_test_usb_id()
         st = backend.device_status()
         r_keys = backend.apply_keys({0x1A: "00ff00", 0x04: "00ff00", 0x16: "00ff00", 0x07: "00ff00"}, 80, dry_run=True)
         r_logo = backend.apply_logo("00aaff", 100, dry_run=True)

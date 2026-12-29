@@ -15,6 +15,7 @@ from __future__ import annotations
 import glob
 import json
 import os
+import re
 import sys
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -55,7 +56,109 @@ except ImportError:  # pragma: no cover
         pass
 
 
+DEFAULT_USB_ID = (0x1038, 0x1122)
+DEFAULT_USB_ID_TEXT = "1038:1122"
+USB_ID_ENV = "MSI_RGB_USB_ID"
 USB_ID_TEXT = "%04x:%04x" % tuple(device.USB_ID)
+_USB_ID_RE = re.compile(r"^([0-9a-fA-F]{4}):([0-9a-fA-F]{4})$")
+_usb_id_source = "default"
+
+
+def parse_usb_id(text: str) -> Tuple[int, int]:
+    """Parse VVVV:PPPP into a (vendor, product) pair."""
+    raw = (text or "").strip()
+    match = _USB_ID_RE.fullmatch(raw)
+    if not match:
+        raise RGBError("USB ID must look like 1038:1122 (four hex digits, a colon, four hex digits).")
+    return int(match.group(1), 16), int(match.group(2), 16)
+
+
+def format_usb_id(pair: Tuple[int, int]) -> str:
+    return "%04x:%04x" % (int(pair[0]), int(pair[1]))
+
+
+def usb_id_source() -> str:
+    return _usb_id_source
+
+
+def saved_usb_id() -> Optional[str]:
+    """Return the usb_id stored in state.json, or None if it is missing or invalid."""
+    data = _read_json("state.json", None)
+    if not isinstance(data, dict):
+        return None
+    raw = data.get("usb_id")
+    if not raw:
+        return None
+    try:
+        return format_usb_id(parse_usb_id(str(raw)))
+    except RGBError:
+        return None
+
+
+def resolve_usb_id(cli: Optional[str] = None, env: Optional[str] = None,
+                   saved: Optional[str] = None) -> Tuple[str, str]:
+    """Pick the active USB ID. Precedence: CLI, then env, then config, then 1038:1122."""
+    for source, value in (("cli", cli), ("env", env), ("config", saved)):
+        if value is None or str(value).strip() == "":
+            continue
+        return format_usb_id(parse_usb_id(str(value))), source
+    return DEFAULT_USB_ID_TEXT, "default"
+
+
+def apply_usb_id(text: str, source: str = "config") -> str:
+    """Point the HID backend at this USB ID for the current process."""
+    global USB_ID_TEXT, _usb_id_source
+    vid, pid = parse_usb_id(text)
+    device.VENDOR_ID = vid
+    device.PRODUCT_ID = pid
+    device.USB_ID = (vid, pid)
+    USB_ID_TEXT = format_usb_id((vid, pid))
+    _usb_id_source = source
+    return USB_ID_TEXT
+
+
+def configure_usb_id(cli: Optional[str] = None) -> str:
+    """Resolve and apply the USB ID from CLI, environment, saved config, or the default."""
+    env = os.environ.get(USB_ID_ENV)
+    chosen, source = resolve_usb_id(cli=cli, env=env, saved=saved_usb_id())
+    return apply_usb_id(chosen, source)
+
+
+def list_hidraw_devices() -> List[Dict]:
+    """List hidraw nodes with vendor, product, and the HID product name."""
+    found: List[Dict] = []
+    for path in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
+        uevent = os.path.join(path, "device", "uevent")
+        try:
+            with open(uevent, encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        except OSError:
+            continue
+        fields = {}
+        for line in text.splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                fields[key] = value
+        hid_id = fields.get("HID_ID", "")
+        parts = hid_id.split(":")
+        if len(parts) != 3:
+            continue
+        try:
+            vid = int(parts[1], 16)
+            pid = int(parts[2], 16)
+        except ValueError:
+            continue
+        name = fields.get("HID_NAME", "").strip() or "Unknown HID device"
+        found.append({
+            "node": "/dev/" + os.path.basename(path),
+            "vendor": vid,
+            "product": pid,
+            "usb_id": format_usb_id((vid, pid)),
+            "name": name,
+            "steelseries": vid == 0x1038,
+        })
+    found.sort(key=lambda item: (not item["steelseries"], item["usb_id"], item["node"]))
+    return found
 
 PROFILE_LABELS = {
     "night": "Night",
@@ -273,6 +376,14 @@ def normalize_state(raw: Dict) -> Dict:
     if layout not in ("auto", "us", "se", "se-nodeadkeys", "no", "dk", "fi", "de", "gb"):
         layout = "auto"
     st["keyboard_layout"] = layout
+    raw_usb = st.get("usb_id")
+    if raw_usb:
+        try:
+            st["usb_id"] = format_usb_id(parse_usb_id(str(raw_usb)))
+        except RGBError:
+            st.pop("usb_id", None)
+    else:
+        st.pop("usb_id", None)
     return st
 
 
